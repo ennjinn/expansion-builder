@@ -33,7 +33,17 @@ const padLabel = i => BANKS[Math.floor(i / 16)] + String(i % 16 + 1).padStart(2,
 const newArt = () => ({ type: 0, scale: 1, speed: 0.5, dynamics: 0.5, stereo: 1 });
 const newLayer = (sample = null) => ({ sample, vlo: 0, vhi: 127, tune: 0, fine: 0, start: 0, level: 0, pan: 0, reverse: false });
 const newQuad = () => ({ layers: [newLayer()], art: newArt() });
-const newPad = () => ({ name: '', color: null, mpce: true, oneShot: true, mono: true, muteGroup: 0, xy: 'snap', layers: [newLayer()], art: newArt(), quads: [newQuad(), newQuad(), newQuad(), newQuad()], expr: { xCutoff: 0, yReso: 0 } });
+// Pad-wide amp envelope + filter, in the MPC's own 0..1 units (shown as 0-100 like the MPC).
+// Defaults: AHDSR, decay from Start, sustain 100 (so the whole sample still plays until you shape it).
+const newEnv = () => ({ attack: 0, hold: 0, decay: 0.047, sustain: 1, release: 0, ad: false, fromEnd: false });
+const newFilt = () => ({ type: 0, cutoff: 1, reso: 0, envAmt: 0, env: { attack: 0, hold: 0, decay: 0.3, sustain: 0, release: 0, ad: true, fromEnd: false } });
+// MPC filter type numbers = index (0 = Off), in the order of the MPC 3.10 firmware's filter list.
+const FILTER_TYPES = ['Off', 'Low 1', 'Low 2', 'Low 4', 'Low 6', 'Low 8', 'High 1', 'High 2', 'High 4', 'High 6', 'High 8',
+  'Band 2', 'Band 4', 'Band 6', 'Band 8', 'Band Stop 2', 'Band Stop 4', 'Band Stop 6', 'Band Stop 8',
+  'Band Boost 2', 'Band Boost 4', 'Band Boost 6', 'Band Boost 8', 'Model 1', 'Model 2', 'Model 3', 'Vocal 1', 'Vocal 2', 'Vocal 3',
+  'MPC3000 LPF', 'Jura LPF', 'Iona LPF'];
+const newPad = () => ({ name: '', color: null, mpce: true, oneShot: true, mono: true, muteGroup: 0, xy: 'snap', layers: [newLayer()], art: newArt(), quads: [newQuad(), newQuad(), newQuad(), newQuad()], expr: { xCutoff: 0, yReso: 0 }, amp: newEnv(), filt: newFilt() });
+const padTone = p => ({ amp: p.amp, filt: p.filt && p.filt.type ? p.filt : null });
 const newKit = name => ({ id: uid(), name, color: '#ff3b30', pads: Array(128).fill(null) });
 const newState = () => ({ expansion: { name: '', author: '', description: '', version: '1.0.0', identifier: '', image: null }, kits: [newKit('Kit 1')] });
 
@@ -208,7 +218,7 @@ function playPad(i, opts = {}) {
   if (delay > 4) setTimeout(() => flash(i, p.mpce ? q : null), delay); else flash(i, p.mpce ? q : null);
   // Mute group: this pad cuts every other pad of the kit in the same group.
   if (p.muteGroup) kit().pads.forEach((pp, j) => { if (j !== i && pp && pp.muteGroup === p.muteGroup) Audio.killPad(ui.kit + ':' + j, when); });
-  return Audio.trigger(parts, { art, velocity: vel, bpm: testBpm(), mono: p.mono, padKey: ui.kit + ':' + i, oneShot: p.oneShot, when });
+  return Audio.trigger(parts, { art, velocity: vel, bpm: testBpm(), mono: p.mono, padKey: ui.kit + ':' + i, oneShot: p.oneShot, when, tone: padTone(p) });
 }
 function flash(i, q = null) {
   const el = $(`.pad[data-i="${i}"]`); if (!el) return;
@@ -373,6 +383,35 @@ const FMT = {
   'pad.expr.xCutoff': v => +v ? Math.round(v * 100) + '%' : 'Off',
   'pad.expr.yReso': v => +v ? Math.round(v * 100) + '%' : 'Off',
 };
+const n100 = v => String(Math.round(v * 100));
+for (const k of ['attack', 'hold', 'decay', 'sustain', 'release']) { FMT['pad.amp.' + k] = n100; FMT['pad.filt.env.' + k] = n100; }
+FMT['pad.filt.cutoff'] = n100; FMT['pad.filt.reso'] = n100; FMT['pad.filt.envAmt'] = n100;
+
+function envSliders(e, base, keys) {
+  const names = { attack: 'Attack', hold: 'Hold', decay: 'Decay', sustain: 'Sustain', release: 'Release' };
+  return keys.map(k => param(names[k], `${base}.${k}`, 0, 1, 0.01, e[k] ?? 0, FMT[`${base}.${k}`])).join('');
+}
+function toneSections(p) {
+  if (!p.amp) p.amp = newEnv();
+  if (!p.filt) p.filt = newFilt();
+  const a = p.amp, f = p.filt, seg = (path, on, opts) => `<div class="seg" data-seg="${path}">${opts.map(([v, t]) => `<button data-v="${v}" class="${on === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const ampKeys = a.ad ? ['attack', 'hold', 'decay'] : ['attack', 'hold', 'decay', 'sustain', 'release'];
+  const fType = `<select data-bind="pad.filt.type" data-type="int">${FILTER_TYPES.map((t, n) => `<option value="${n}" ${f.type === n ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const fKeys = f.env.ad ? ['attack', 'hold', 'decay'] : ['attack', 'decay', 'sustain', 'release'];
+  return `<div class="sect"><h3>Amp envelope <span class="tag">whole pad</span></h3>
+      <div class="row"><span class="lbl">Shape</span>${seg('pad.amp.ad', a.ad ? '1' : '0', [['1', 'AD'], ['0', 'AHDSR']])}</div>
+      <div class="row"><span class="lbl">Decay from</span>${seg('pad.amp.fromEnd', a.fromEnd ? '1' : '0', [['0', 'Start'], ['1', 'End']])}</div>
+      <div class="params">${envSliders(a, 'pad.amp', ampKeys)}</div>
+      <p class="note">${a.fromEnd ? 'Decay from <b>End</b>: the sample plays out and Decay only fades its tail. Pick <b>Start</b> to make the sound shorter.' : 'Decay from <b>Start</b>: Decay sets how long the sound lasts.'}${!a.ad && p.oneShot ? ' Release only works in <b>Note On</b> mode.' : ''} Values are the MPC’s 0–100; preview timing is approximate.</p>
+      <div class="lyr-actions"><button class="btn tiny" data-resetenv="amp">Reset envelope</button></div></div>
+    <div class="sect"><h3>Filter <span class="tag">whole pad</span></h3>
+      <div class="row"><span class="lbl">Type</span>${fType}</div>
+      ${f.type ? `<div class="params">${param('Cutoff', 'pad.filt.cutoff', 0, 1, 0.01, f.cutoff, FMT['pad.filt.cutoff'])}${param('Resonance', 'pad.filt.reso', 0, 1, 0.01, f.reso, FMT['pad.filt.reso'])}${param('Env amount', 'pad.filt.envAmt', 0, 1, 0.01, f.envAmt, FMT['pad.filt.envAmt'])}</div>
+      ${f.envAmt > 0 ? `<h3 style="margin-top:12px">Filter envelope</h3>
+      <div class="row"><span class="lbl">Shape</span>${seg('pad.filt.env.ad', f.env.ad ? '1' : '0', [['1', 'AD'], ['0', 'ADSR']])}</div>
+      <div class="params">${envSliders(f.env, 'pad.filt.env', fKeys)}</div>` : `<p class="note">Raise <b>Env amount</b> to sweep the cutoff with its own envelope.</p>`}
+      <div class="lyr-actions"><button class="btn tiny" data-resetenv="filt">Reset filter</button></div>` : `<p class="note">The MPC gives every pad a filter with its own envelope. Pick a type to use it.</p>`}</div>`;
+}
 
 function layerRows(layers, max, color, isQuad) {
   const rows = layers.map((L, li) => {
@@ -468,15 +507,16 @@ function renderDetail() {
       }).join('')}</div>
       <div class="sect violet"><h3>${QNAMES[ui.quad]} · samples</h3>
         ${layerRows(layers, 2, '#c6a2ff', true)}
-        <div class="lyr-actions"><button class="btn tiny" data-copyquad>Copy quadrant to all 4</button><button class="btn tiny" data-clearquad>Clear quadrant</button></div>
+        <div class="lyr-actions"><button class="btn tiny" data-copyquad>Copy quadrant to all 4</button><button class="btn tiny" data-resetall title="Reset tune, fine, start, level, pan, direction and articulation for this quadrant (keeps the samples)">Reset all</button><button class="btn tiny" data-clearquad>Clear quadrant</button></div>
       </div>
       <div class="sect violet"><h3>Sound · ${ui.layer ? 'hi' : 'lo'} layer</h3>${soundParams(L)}</div>
       ${artSection(A, true, `Articulation · ${QSHORT[ui.quad]}`)}`;
   } else {
     body += `<div class="sect"><h3>Samples · velocity layers <span class="tag">${layers.filter(l => l.sample).length}/8</span></h3>${layerRows(layers, 8, '#ff6b61', false)}</div>
-      <div class="sect"><h3>Sound · layer ${ui.layer + 1}</h3>${soundParams(L)}</div>
+      <div class="sect"><h3>Sound · layer ${ui.layer + 1}</h3>${soundParams(L)}<div class="lyr-actions"><button class="btn tiny" data-resetall title="Reset tune, fine, start, level, pan, direction and articulation for this pad (keeps the samples)">Reset all</button></div></div>
       ${artSection(A, false, 'Articulation')}`;
   }
+  body += toneSections(p);
   body += `<div class="sect"><h3>MPCe expression <span class="tag v">PAD X / Y</span></h3>
       <div class="params">${param('X → Filter cutoff', 'pad.expr.xCutoff', 0, 1, 0.01, p.expr.xCutoff || 0, FMT['pad.expr.xCutoff'])}${param('Y → Resonance', 'pad.expr.yReso', 0, 1, 0.01, p.expr.yReso || 0, FMT['pad.expr.yReso'])}</div>
       <p class="note">Slide your finger on the MPC pad to open a low-pass filter (left → right) and add resonance (bottom → top). Not simulated here.</p>
@@ -501,7 +541,7 @@ function renderLibrary() {
   paintWaves($('#libList'));
 }
 
-function renderAll() { renderExpansion(); renderKitTabs(); renderLcd(); renderBanks(); renderGrid(); renderDetail(); renderLibrary(); renderProjName(); renderSeq(); }
+function renderAll() { renderExpansion(); renderKitTabs(); renderLcd(); renderBanks(); renderGrid(); renderDetail(); renderLibrary(); renderProjName(); renderSeq(); if (typeof Automatron !== 'undefined') Automatron.render(); }
 
 /* ================================================================ assignment */
 function setLayerSample(layers, li, sid) {
@@ -711,10 +751,14 @@ detail.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.vel) { renderDetail(); renderGrid(); return; }
   if (t.dataset.padcolor !== undefined) { renderDetail(); return; }
-  if (t.dataset.bind === 'A.type' || t.dataset.bind === 'pad.muteGroup' || t.dataset.bind === 'pad.mono') { renderDetail(); renderGrid(); }
+  if (t.dataset.bind === 'A.type' || t.dataset.bind === 'pad.muteGroup' || t.dataset.bind === 'pad.mono' || t.dataset.bind === 'pad.filt.type') { renderDetail(); renderGrid(); }
+  if (t.dataset.bind === 'pad.filt.envAmt' && (+t.value > 0) !== !!detail.querySelector('[data-bind^="pad.filt.env."]')) renderDetail();
   if (t.dataset.bind === 'A.type') { stopArtCycle(); renderDetail(); auditionArt(); }
 });
-const PARAM_DEFAULTS = { 'L.tune': 0, 'L.fine': 0, 'L.start': 0, 'L.level': 0, 'L.pan': 0, 'A.speed': 0.5, 'A.dynamics': 0.5, 'A.stereo': 1, 'pad.expr.xCutoff': 0, 'pad.expr.yReso': 0 };
+const PARAM_DEFAULTS = { 'L.tune': 0, 'L.fine': 0, 'L.start': 0, 'L.level': 0, 'L.pan': 0, 'A.speed': 0.5, 'A.dynamics': 0.5, 'A.stereo': 1, 'pad.expr.xCutoff': 0, 'pad.expr.yReso': 0,
+  'pad.filt.cutoff': 1, 'pad.filt.reso': 0, 'pad.filt.envAmt': 0 };
+for (const [k, v] of Object.entries(newEnv())) if (typeof v === 'number') PARAM_DEFAULTS['pad.amp.' + k] = v;
+for (const [k, v] of Object.entries(newFilt().env)) if (typeof v === 'number') PARAM_DEFAULTS['pad.filt.env.' + k] = v;
 function resetParam(b) { if (b in PARAM_DEFAULTS) { pushUndo(); setPath(b, PARAM_DEFAULTS[b]); markDirty(); renderDetail(); renderGrid(); } }
 detail.addEventListener('dblclick', e => { // double-click a slider to reset it
   const r = e.target.closest('input[type=range][data-bind]'); if (r) resetParam(r.dataset.bind);
@@ -730,6 +774,7 @@ const PARSE = {
   'A.speed': t => { const r = numIn(t); return r > 0 ? Math.log2(r) / 2 + 0.5 : NaN; },
   'A.dynamics': pct(200), 'A.stereo': pct(100), 'pad.expr.xCutoff': pct(100), 'pad.expr.yReso': pct(100),
 };
+for (const b of Object.keys(FMT)) if (b.startsWith('pad.amp.') || b.startsWith('pad.filt.')) PARSE[b] = pct(100);
 /** Swap a value label for a text box; onCommit(text) runs on Enter / blur, Esc cancels. */
 function inlineEdit(el, text, onCommit) {
   const old = el.innerHTML, inp = document.createElement('input');
@@ -931,7 +976,7 @@ detail.addEventListener('click', e => {
   const qs = t.closest('[data-qsel]'); if (qs) { stopArtCycle(); ui.quad = +qs.dataset.qsel; ui.layer = 0; renderDetail(); renderGrid(); Audio.stopAll(); playPad(ui.pad, { quad: ui.quad }); return; }
   const seg = t.closest('.seg button'); if (seg) {
     const path = seg.parentElement.dataset.seg; let v = seg.dataset.v;
-    if (path === 'pad.oneShot' || path === 'L.reverse') v = v === '1'; else if (path === 'A.scale') v = +v;
+    if (path === 'pad.oneShot' || path === 'L.reverse' || path === 'pad.amp.ad' || path === 'pad.amp.fromEnd' || path === 'pad.filt.env.ad') v = v === '1'; else if (path === 'A.scale') v = +v;
     mutate(() => setPath(path, v)); return;
   }
   if (t.closest('[data-dellayer]')) { const li = +t.closest('[data-dellayer]').dataset.dellayer; mutate(() => { const ls = bindCtx().layers; if (ls.length > 1) ls.splice(li, 1); else Object.assign(ls[0], newLayer()); ui.layer = clamp(ui.layer, 0, ls.length - 1); }); return; }
@@ -940,9 +985,13 @@ detail.addEventListener('click', e => {
   if (t.closest('[data-autosplit]')) { mutate(() => { const ls = bindCtx().layers.filter(l => l.sample); const n = ls.length; ls.forEach((l, k) => { l.vlo = Math.round(k * 128 / n); l.vhi = Math.round((k + 1) * 128 / n) - 1; }); }); toast('Velocity split evenly — lowest layer = softest'); return; }
   if (t.closest('[data-fullrange]')) { mutate(() => bindCtx().layers.forEach(l => { l.vlo = 0; l.vhi = 127; })); return; }
   if (t.closest('[data-copyquad]')) { mutate(() => { const p = curPad(); const src = JSON.stringify(p.quads[ui.quad]); p.quads = p.quads.map(() => JSON.parse(src)); }); toast('Copied to all 4 quadrants'); return; }
+  if (t.closest('[data-resetall]')) { stopArtCycle(); mutate(() => { const p = curPad(), tgt = p.mpce ? p.quads[ui.quad] : p;
+    tgt.layers.forEach(l => { const { sample, vlo, vhi } = l; Object.assign(l, newLayer(sample), { vlo, vhi }); }); tgt.art = newArt(); });
+    toast(curPad().mpce ? `${QNAMES[ui.quad]} reset to defaults` : 'Pad sound reset to defaults'); return; }
   if (t.closest('[data-clearquad]')) { mutate(() => { curPad().quads[ui.quad] = newQuad(); ui.layer = 0; }); return; }
   const sw = t.closest('[data-color]'); if (sw) { mutate(() => { curPad().color = sw.dataset.color || null; }); return; }
   if (t.closest('[data-colorbank]')) { const c = curPad().color; mutate(() => { for (let n = ui.bank * 16; n < ui.bank * 16 + 16; n++) { const pp = kit().pads[n]; if (padUsed(pp)) pp.color = c; } }); toast(c ? 'Bank coloured' : 'Bank set to automatic colours'); return; }
+  const re = t.closest('[data-resetenv]'); if (re) { mutate(() => { const p = curPad(); if (re.dataset.resetenv === 'amp') p.amp = newEnv(); else p.filt = newFilt(); }); return; }
   if (t.closest('[data-clearpad]')) { if (confirm(`Clear pad ${padLabel(ui.pad)}?`)) mutate(() => { kit().pads[ui.pad] = null; }); return; }
 });
 
@@ -1060,6 +1109,8 @@ function normalizePad(p) {
   o.layers = (p.layers && p.layers.length ? p.layers : [newLayer()]).map(l => Object.assign(newLayer(), l));
   o.quads = [0, 1, 2, 3].map(q => { const Q = (p.quads || [])[q] || newQuad(); return { layers: (Q.layers && Q.layers.length ? Q.layers : [newLayer()]).map(l => Object.assign(newLayer(), l)), art: Object.assign(newArt(), Q.art), ...(Q.seq ? { seq: Q.seq } : {}) }; });
   o.art = Object.assign(newArt(), p.art); o.expr = Object.assign({ xCutoff: 0, yReso: 0 }, p.expr);
+  o.amp = Object.assign(newEnv(), p.amp);
+  o.filt = Object.assign(newFilt(), p.filt); o.filt.env = Object.assign(newFilt().env, p.filt && p.filt.env);
   return o;
 }
 
@@ -1093,7 +1144,7 @@ function previewEvents(k) {
   for (const [p] of pads) {
     const layers = p.mpce ? (p.quads.find(Q => Q.layers.some(l => l.sample)) || p.quads[0]).layers : p.layers;
     const ls = layers.filter(l => l.sample && inVel(l, 110)); const L = ls[0] || layers.find(l => l.sample);
-    if (L) ev.push({ t, velocity: 110, parts: [{ layer: layerForPlay(L), gain: 1 }] });
+    if (L) ev.push({ t, velocity: 110, parts: [{ layer: layerForPlay(L), gain: 1 }], tone: padTone(p) });
     t += 0.25;
   }
   return { ev, dur: Math.min(12, t + 1.6) };

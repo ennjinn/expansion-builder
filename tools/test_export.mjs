@@ -15,7 +15,9 @@ pads[0] = { name: '', mpce: true, oneShot: true, mono: true, muteGroup: 0, xy: '
           { layers: [L('h', { reverse: true, start: 10 })], art: art(137, { scale: 2 }) }, { layers: [L('k')], art: art(22) }],
   expr: { xCutoff: 0.65, yReso: 0.45 } };
 pads[1] = { name: 'Snare', mpce: false, oneShot: false, mono: false, muteGroup: 2, xy: 'snap',
-  layers: [L('s', { vlo: 0, vhi: 63 }), L('h', { vlo: 64, vhi: 127 })], art: art(55), quads: [], expr: {} };
+  layers: [L('s', { vlo: 0, vhi: 63 }), L('h', { vlo: 64, vhi: 127 })], art: art(55), quads: [], expr: {},
+  amp: { attack: 0.05, hold: 0.1, decay: 0.4, sustain: 0.6, release: 0.3, ad: false, fromEnd: false },
+  filt: { type: 7, cutoff: 0.25, reso: 0.5, envAmt: 0.7, env: { attack: 0, hold: 0, decay: 0.3, sustain: 0, release: 0.2, ad: true, fromEnd: false } } };
 const files = new Map([['k', { file: 'Kick.wav', name: 'Kick', frames: 44100, rate: 44100 }], ['s', { file: 'Snare.wav', name: 'Snare', frames: 22050, rate: 44100 }], ['h', { file: 'Hat.wav', name: 'Hat', frames: 8000, rate: 44100 }]]);
 const out = await Exporter.buildTrack({ name: 'Test Kit', color: '#ff3b30', pads }, files);
 fs.writeFileSync(process.argv[2], Buffer.from(out));

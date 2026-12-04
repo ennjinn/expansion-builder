@@ -1,4 +1,4 @@
-/* Column layout for the five panels.
+/* Column layout for the six panels.
  *  - Resize: drag the gutters between panels (double-click a gutter to reset those two widths).
  *  - Fold: every panel folds down to a thin strip (its fold button, or click the strip to bring it back).
  *  - Reorder: drag a panel by its header (or a folded strip) left / right.
@@ -13,6 +13,7 @@ const Layout = (() => {
     { k: 'pads', def: 520, min: 380, label: '<em>2</em>Kit' },
     { k: 'detail', def: 500, min: 420, label: '<em>3</em>Pad details' },
     { k: 'exp', def: 230, min: 200, label: '<em>1</em>Expansion · <em>5</em>Export' },
+    { k: 'auto', def: 460, min: 380, label: '<em>&#9881;</em>Expansion Automatron' },
   ];
   // Expansion Samples starts folded (the pads already show what's in the kit). Bumping LAYOUT_V re-applies
   // the default order, folds and widths once for everyone.
@@ -62,7 +63,7 @@ const Layout = (() => {
   function apply() {
     const vis = st.order.filter(visible);
     const open = vis.filter(k => !st.fold[k]);
-    flexKey = ['pads', 'detail', 'browser', 'lib', 'exp'].find(k => open.includes(k)) || null;
+    flexKey = ['pads', 'detail', 'browser', 'lib', 'exp', 'auto'].find(k => open.includes(k)) || null;
     vis.forEach((k, i) => { side[k] = i < (vis.length - 1) / 2 || (vis.length === 1) ? 'l' : 'r'; });
     // Squeeze the fixed panels proportionally if the window can't fit them plus the flexible one.
     const avail = cols.clientWidth - GUT * (vis.length - 1);

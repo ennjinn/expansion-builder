@@ -34,6 +34,13 @@ Requires macOS 13.4 or later (Apple Silicon or Intel). Windows support is planne
 - **Mute groups by colour.** One click gives every pad of the same colour (across all 8 banks) the same mute group.
 - **Sample Library.** Indexes your samples folder and sorts it into categories (kicks, snares, hats, loops, …)
   automatically. A built-in tuner shows the pitch of the sound you just played.
+- **Expansion Automatron.** Give pads recipes instead of samples. Rules choose the sound from your Sample Library
+  (drum type, pitch, folder, file name, pack, file type, length). Actions then set it up: zero-crossing start,
+  tune to note, articulations (including random ones per corner), level, pan, velocity, amp envelope, filter and
+  X/Y expression. Includes presets, a plain-English summary of each recipe, and copy/paste between pads. One
+  click builds a pad, a bank or the whole kit.
+- **Amp envelope and filter** for every pad (AD / AHDSR, 31 MPC filter types with their own envelope), heard in
+  the preview and written to the export.
 - **Expansion Samples.** Every sound used in the project, with Fill empty pads and Remove unused. It's folded by default.
 - **Test sequencer.** Program a quick pattern to hear the kit. It's for previewing only and isn't exported.
   Drag its top edge to resize it, or fold it away (folded by default).

@@ -119,8 +119,42 @@ const Audio = (() => {
 
   const dbToGain = db => Math.pow(10, db / 20);
 
-  /** Start one sample voice. layer = {buffer, tune, fine, start(ms), level(dB), pan(-50..50), reverse} */
-  function voice(layer, { when = 0, velocity = 100, gain = 1, detune = 0, panOffset = 0, padKey = null, out = null, octx = null } = {}) {
+  // ---------- pad tone: amp envelope + filter (MPC values are 0..1) ----------
+  // The 0..1 -> seconds and 0..1 -> Hz curves are a preview approximation, not Akai's exact law.
+  const envSec = v => (v > 0 ? 0.0005 + 10 * v * v * v : 0);
+  const cutHz = (v, c) => Math.min(c.sampleRate * 0.45, 20 * Math.pow(1000, Math.max(0, Math.min(1, v))));
+  // kind/poles per MPC filter type number (0 = off), in the firmware's list order.
+  const FILT = [null,
+    ['lowpass', 1], ['lowpass', 2], ['lowpass', 4], ['lowpass', 6], ['lowpass', 8],
+    ['highpass', 1], ['highpass', 2], ['highpass', 4], ['highpass', 6], ['highpass', 8],
+    ['bandpass', 2], ['bandpass', 4], ['bandpass', 6], ['bandpass', 8],
+    ['notch', 2], ['notch', 4], ['notch', 6], ['notch', 8],
+    ['peaking', 2], ['peaking', 4], ['peaking', 6], ['peaking', 8],
+    ['lowpass', 4], ['lowpass', 4], ['lowpass', 4],          // Model 1-3
+    ['bandpass', 2], ['bandpass', 2], ['bandpass', 2],       // Vocal 1-3
+    ['lowpass', 4], ['lowpass', 4], ['lowpass', 4]];         // MPC3000, Jura, Iona
+  /** Envelope level over time -> schedule on an AudioParam via a mapping fn (0..1 env -> param value). */
+  function schedEnv(param, e, t, map, { endAt = null, held = false } = {}) {
+    const A = envSec(e.attack), H = envSec(e.hold), D = Math.max(0.002, envSec(e.decay));
+    const S = e.ad ? 0 : Math.max(0, Math.min(1, e.sustain ?? 1));
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(map(A > 0 ? 0 : 1), t);
+    if (A > 0) param.linearRampToValueAtTime(map(1), t + A);
+    const peakEnd = t + A + H;
+    if (e.fromEnd && endAt != null) {            // full level until the sample's tail, then fade
+      const ds = Math.max(peakEnd, endAt - D);
+      param.setValueAtTime(map(1), ds); param.linearRampToValueAtTime(map(0), Math.max(ds + 0.001, endAt));
+    } else if (e.fromEnd) {                      // (filter env) hold the peak
+      param.setValueAtTime(map(1), peakEnd);
+    } else {
+      param.setValueAtTime(map(1), peakEnd);
+      param.setTargetAtTime(map(S), peakEnd, D / 4);
+    }
+  }
+
+  /** Start one sample voice. layer = {buffer, tune, fine, start(ms), level(dB), pan(-50..50), reverse}
+   *  tone = {amp: env, filt: {type, cutoff, reso, envAmt, env}} (pad-wide MPC settings, optional) */
+  function voice(layer, { when = 0, velocity = 100, gain = 1, detune = 0, panOffset = 0, padKey = null, out = null, octx = null, tone = null } = {}) {
     const c = octx || ensure();
     if (!layer || !layer.buffer) return null;
     const buf = layer.reverse ? reversed(layer.buffer) : layer.buffer;
@@ -130,13 +164,35 @@ const Audio = (() => {
     const vel = Math.max(1, Math.min(127, velocity)) / 127;
     g.gain.value = dbToGain(layer.level || 0) * gain * (0.15 + 0.85 * vel * vel);
     const p = c.createStereoPanner ? c.createStereoPanner() : null;
-    src.connect(g);
-    if (p) { p.pan.value = Math.max(-1, Math.min(1, ((layer.pan || 0) + panOffset) / 50)); g.connect(p); p.connect(out || (octx ? octx.destination : master())); }
-    else g.connect(out || master());
     const t = Math.max(c.currentTime, when || c.currentTime);
     const offs = Math.min(buf.duration - 0.001, Math.max(0, (layer.start || 0) / 1000));
+    const endAt = t + (buf.duration - offs) / src.playbackRate.value;
+    // src -> [filter stages] -> amp env -> level/velocity gain -> pan -> out
+    let node = src;
+    const F = tone && tone.filt, fk = F && FILT[F.type | 0];
+    if (fk) {
+      const [kind, poles] = fk, n = Math.max(1, Math.ceil(poles / 2));
+      const res = Math.max(0, Math.min(1, F.reso || 0));
+      const base = Math.max(0, Math.min(1, F.cutoff ?? 1)), amt = Math.max(-1, Math.min(1, F.envAmt || 0));
+      for (let k = 0; k < n; k++) {
+        const bq = c.createBiquadFilter(); bq.type = kind;
+        const last = k === n - 1;
+        bq.Q.value = kind === 'peaking' ? 1 + res * 8 : kind === 'notch' || kind === 'bandpass' ? 0.7 + res * 12 : poles === 1 ? 0.5 : last ? 0.707 * Math.pow(28, res) : 0.707;
+        if (kind === 'peaking') bq.gain.value = 12;
+        if (amt && F.env) schedEnv(bq.frequency, F.env, t, x => cutHz(base + amt * x, c));
+        else bq.frequency.value = cutHz(base, c);
+        node.connect(bq); node = bq;
+      }
+    }
+    const e = c.createGain();
+    if (tone && tone.amp) schedEnv(e.gain, tone.amp, t, x => x, { endAt });
+    node.connect(e); e.connect(g);
+    if (p) { p.pan.value = Math.max(-1, Math.min(1, ((layer.pan || 0) + panOffset) / 50)); g.connect(p); p.connect(out || (octx ? octx.destination : master())); }
+    else g.connect(out || master());
     src.start(t, offs);
-    const v = { src, g, padKey };
+    const A = tone && tone.amp;
+    if (A && !A.fromEnd && A.ad) src.stop(t + envSec(A.attack) + envSec(A.hold) + Math.max(0.002, envSec(A.decay)) * 1.6 + 0.02);
+    const v = { src, g, padKey, rel: A ? Math.max(0.03, envSec(A.release)) : 0.03 };
     if (padKey != null && !octx) {
       let set = voicesByPad.get(padKey); if (!set) voicesByPad.set(padKey, set = new Set());
       set.add(v); src.onended = () => set.delete(v);
@@ -153,7 +209,7 @@ const Audio = (() => {
    * Returns a handle with release() for held/looped patterns.
    */
   function trigger(parts, opts) {
-    const { art, velocity = 100, bpm = 120, mono = false, padKey = 'x', oneShot = true, when = null } = opts;
+    const { art, velocity = 100, bpm = 120, mono = false, padKey = 'x', oneShot = true, when = null, tone = null } = opts;
     ensure();
     const now = Math.max(ctx.currentTime + 0.005, when || 0);
     const def = art && art.type ? artById(art.type) : null;
@@ -168,14 +224,14 @@ const Audio = (() => {
     const fire = (t, vel, detune, panOff, gainScale) => {
       if (mono) killPad(padKey, t, handle);
       for (const part of parts) {
-        const v = voice(part.layer, { when: t, velocity: vel, gain: part.gain * gainScale, detune, panOffset: panOff, padKey });
+        const v = voice(part.layer, { when: t, velocity: vel, gain: part.gain * gainScale, detune, panOffset: panOff, padKey, tone });
         if (v) { own.add(v); const prev = v.src.onended; v.src.onended = () => { if (prev) prev(); own.delete(v); }; }
       }
     };
     if (!def) {
       fire(now, velocity, 0, 0, 1);
       // Note On: releasing ends this hit's voices (at time `at` if given, for sequenced notes).
-      handle.release = at => { if (oneShot) return; const t = Math.max(ctx.currentTime, at ?? ctx.currentTime); for (const v of own) stopVoice(v, t, 0.03); };
+      handle.release = at => { if (oneShot) return; const t = Math.max(ctx.currentTime, at ?? ctx.currentTime); for (const v of own) stopVoice(v, t, v.rel); };
       return handle;
     }
     // Speed: x1/2, x1, x2 switch and a fine Speed knob (0.5 = as authored).
@@ -230,7 +286,7 @@ const Audio = (() => {
     const rate = 44100;
     const oc = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
     const bus = oc.createGain(); bus.gain.value = 0.8; bus.connect(oc.destination);
-    for (const ev of events) for (const part of ev.parts) voice(part.layer, { when: ev.t, velocity: ev.velocity, gain: part.gain, octx: oc, out: bus });
+    for (const ev of events) for (const part of ev.parts) voice(part.layer, { when: ev.t, velocity: ev.velocity, gain: part.gain, octx: oc, out: bus, tone: ev.tone });
     const buf = await oc.startRendering();
     // normalise gently to -1 dBFS
     let m = 0; for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < d.length; i++) { const a = Math.abs(d[i]); if (a > m) m = a; } }

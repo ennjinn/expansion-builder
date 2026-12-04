@@ -126,6 +126,22 @@ const Exporter = (() => {
     slot.articulationSpeedScaling = a ? (a.scale ?? 1) | 0 : 1;
   }
 
+  const c01 = v => Math.max(0, Math.min(1, +v || 0));
+  function setEnv(E, e, oneShot) {
+    E.Attack.value0 = c01(e.attack); E.Hold.value0 = c01(e.hold); E.Decay.value0 = c01(e.decay);
+    E.Sustain.value0 = c01(e.sustain ?? 1); E.Release.value0 = c01(e.release);
+    E.AD.value0 = !!e.ad; E.DecayFromEnd.value0 = !!e.fromEnd; E.OneShot.value0 = !!oneShot;
+  }
+  /** Pad-wide amp envelope + filter 1 (filter 2 stays off, as in Akai's template). */
+  function setTone(ss, pad) {
+    if (pad.amp) setEnv(ss.ampEnvelope, pad.amp, pad.oneShot);
+    const f = pad.filt, fd = ss.filterData.value0;
+    if (!f || !(f.type > 0)) return; // "Off" = keep Akai's template filter (type 2, fully open)
+    fd.filterType = Math.max(0, Math.min(31, f.type | 0));
+    fd.filterCutoff = c01(f.cutoff ?? 1); fd.filterResonance = c01(f.reso); fd.filterEnvelopeAmount = c01(f.envAmt);
+    if (f.env) setEnv(ss.filterEnvelope, f.env, pad.oneShot);
+  }
+
   /**
    * Build the .xtd for one kit.
    * files: Map(sampleId -> {file, name, frames}) for this kit's TrackData folder.
@@ -188,6 +204,7 @@ const Exporter = (() => {
       // trigger / voice
       ins.triggerMode = pad.oneShot ? 0 : 2;
       ins.synthSection.ampEnvelope.OneShot.value0 = !!pad.oneShot;
+      setTone(ins.synthSection, pad);
       ins.monophonic = !!pad.mono;
       ins.polyphony = pad.mono ? 1 : 0;
       ins.whichMuteGroup = pad.muteGroup | 0;
@@ -208,13 +225,15 @@ const Exporter = (() => {
       }
       // Pad expression (from Akai's "X cutoff Y reso LP filter" template)
       const ex = pad.expr || {};
+      // X/Y expression needs a filter: use the pad's own, or Low 4 (Akai's choice) when it's off.
+      const fd0 = ins.synthSection.filterData.value0, ownFilter = pad.filt && pad.filt.type > 0;
       if (ex.xCutoff > 0) {
         links.push({ s: 29, t: 1, min: 1, max: 0, amt: -Math.min(1, ex.xCutoff), shaper: 0 });
-        ins.synthSection.filterData.value0.filterType = 3;
+        if (!ownFilter) fd0.filterType = 3;
       }
       if (ex.yReso > 0) {
         links.push({ s: 30, t: 3, min: 0, max: 1, amt: Math.min(1, ex.yReso), shaper: 0 });
-        if (!(ex.xCutoff > 0)) ins.synthSection.filterData.value0.filterType = 3;
+        if (!ownFilter) fd0.filterType = 3;
       }
       links.slice(0, ins.modLinks.length).forEach((k, n) => Object.assign(ins.modLinks[n], {
         'link.source': k.s, 'link.target': k.t, 'link.min': k.min, 'link.max': k.max, 'link.amount': k.amt, 'link.shaper': k.shaper, 'link.bipolar': false,

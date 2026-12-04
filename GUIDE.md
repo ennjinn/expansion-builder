@@ -11,9 +11,10 @@ the finished expansion onto your MPC.
 - [6. Shape the sound](#6-shape-the-sound)
 - [7. Colours and mute groups](#7-colours-and-mute-groups)
 - [8. Try it with the test sequencer](#8-try-it-with-the-test-sequencer)
-- [9. Name it, add cover art, and save](#9-name-it-add-cover-art-and-save)
-- [10. Get it onto your MPC](#10-get-it-onto-your-mpc)
-- [11. MPC Bridge: copy songs from your MPC to your Mac](#11-mpc-bridge-copy-songs-from-your-mpc-to-your-mac)
+- [9. Let the Expansion Automatron build pads for you](#9-let-the-expansion-automatron-build-pads-for-you)
+- [10. Name it, add cover art, and save](#10-name-it-add-cover-art-and-save)
+- [11. Get it onto your MPC](#11-get-it-onto-your-mpc)
+- [12. MPC Bridge: copy songs from your MPC to your Mac](#12-mpc-bridge-copy-songs-from-your-mpc-to-your-mac)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Troubleshooting](#troubleshooting)
 
@@ -214,7 +215,87 @@ The bar at the bottom of the window is a small step sequencer for hearing your k
 
 ---
 
-## 9. Name it, add cover art, and save
+## 9. Let the Expansion Automatron build pads for you
+
+The **Expansion Automatron** panel gives each pad a recipe instead of a sample. A recipe has **Rules**
+(which sounds in your Sample Library the pad may use), **Actions** (what to do once the sound is on the pad)
+and **Pad** settings. **Build** picks a random sound that fits and sets the pad up. Your Sample Library needs to be
+loaded, because that's where the Automatron searches.
+
+**The quickest start:** click a pad, open **★ Start from a preset…** and pick one, such as *Kick in key*,
+*MPCe kick: plain, flam, drag, roll*, *Closed hat + note repeats* / *Open hat* (they choke each other),
+*808 in key*, *Four different claps* or *Filtered texture*. Then change whatever you like and press **Build**.
+
+Above the rules, a purple box describes the recipe in plain English ("A01 will find a sound for all four corners
+that is Kicks, and pitched D or Db… 1. start at the zero crossing 2. BR: Flam…"), so you can check it at a glance.
+
+### Rules: how to find a sample
+
+Use **+ Add rule…** to add a rule group. A sound has to match **every** group, and **any one** rule inside a
+group (**+ or** adds another option to a group). For example:
+
+- Drum type **is** Kicks
+- **and** Pitch **is** D, **or** Pitch **is** Db
+- **and** Folder **contains** Kicks, **or** Folder **is named** Vintage Kits
+
+| Rule | Matches |
+| --- | --- |
+| **Drum type** | the Sample Library's category (Kicks, Snares, Hi-Hats Open, 808s & Sub, Loops, Instruments…) |
+| **Pitch** | the note, any octave: *is*, *is not*, *within ±1 / ±2 semitones of*, or *any clear pitch* (skips hats and noise) |
+| **Folder** | any folder on the path: *contains*, *is named*, *doesn't contain* (it suggests your folder names) |
+| **File name** | *contains*, *starts with*, *doesn't contain* |
+| **Pack** | a pack from the Sample Library's list |
+| **File type** | WAV, AIFF, MP3, FLAC… |
+| **Length** | shorter or longer than so many seconds |
+
+The panel shows how many sounds pass. Pitch and length are checked by listening to candidates while
+building, so those builds take a few seconds. Press **Esc** to stop one. Empty text rules are ignored.
+**♪ Audition a match** finds a sound and plays it without building anything. Hover over a rule for a tip.
+
+### Actions: what to do once it's on the pad
+
+**+ Add action…** lists every setting from Pad details, in groups. Actions run top to bottom (use ↑ ↓ to
+reorder them), so *Tune to note D* followed by *Transpose −12* drops the sound an octave below the D.
+
+| Group | Actions |
+| --- | --- |
+| Start & direction | **Snap start to zero crossing**, **Start point** (ms), **Direction** (forward / reverse) |
+| Pitch | **Tune to note** (measures the pitch and tunes to the nearest copy of that note, never more than 6 semitones, using Tune for whole semitones and Fine for the rest), **Transpose**, **Fine tune** |
+| Level, pan & velocity | **Level**, **Pan**, **Velocity range** |
+| Articulation | **Articulation** (one articulation, 🎲 Random (any), or 🎲 Random from a group like Rolls or Note Repeats), **Articulation speed** (×½ / ×1 / ×2 and fine), **Articulation dynamics & stereo** |
+| Amp envelope | **Amp envelope**: AD or AHDSR, decay from Start or End, attack, hold, decay, sustain, release |
+| Filter | **Filter** (type, cutoff, resonance) and **Filter envelope** (amount, shape, attack, decay, sustain, release) |
+| MPCe expression | **Pad X / Y expression** (X → cutoff, Y → resonance) |
+
+On MPCe pads, actions that work per corner show a small **corner picker** laid out like the pad
+(3 4 on top, 1 2 below). Click **All**, or click one or more corners. The amp envelope, filter and expression
+cover the whole pad. A random articulation picks again for every corner and every build.
+
+**Smart defaults:** a new *Pitch* rule picks up the note from a *Tune to note* action (and the other way round).
+Each new *Articulation* action targets the next corner that doesn't have one yet. Hints under the rules point out
+things like a filter envelope with no filter, or Release on a One Shot pad.
+
+### Pad settings
+
+Colour, MPCe on or off, One Shot or Note On, Mono, mute group and XY mode (snap or morph). For MPCe pads,
+**Samples** puts the same sound on all 4 corners or finds a different one for each corner.
+
+### Building
+
+**Build** builds the selected pad(s), **Build bank** builds every recipe in the bank, and **Build kit** builds all
+8 banks. The sounds land on the same pads in the kit, ready to edit like any other pad, and **⌘Z** undoes a build.
+Within a kit, a build won't reuse a sound that's already on another pad. **🎲 Re-roll** rebuilds one pad with a
+different sound. Recipes are saved with the project.
+
+### Copy and paste
+
+**Copy** copies the whole recipe: rules, actions and pad settings. **⇧-click** more pads to select them,
+then **Paste** (or **⌘V**) pastes onto all of them. Presets also go to every selected pad. **Paste rules** (⌘⌥V)
+and **Paste actions** (⌘⇧V) paste only that part. Drag a recipe pad onto another to swap them, or **⌥-drag** to copy.
+
+---
+
+## 10. Name it, add cover art, and save
 
 In the **Expansion** panel on the left:
 
@@ -227,7 +308,7 @@ all its samples, so it still works if you move or delete the originals. Use **Op
 
 ---
 
-## 10. Get it onto your MPC
+## 11. Get it onto your MPC
 
 ### Option A: Send to MPC (Wi-Fi)
 
@@ -236,7 +317,7 @@ all its samples, so it still works if you move or delete the originals. Use **Op
 3. On the MPC, open **Browse → Expansions**. Your expansion is there.
 
 Sending again with the **same expansion name** replaces the copy on the MPC. If you rename the expansion,
-you'll end up with two. Delete the old one from the **Expansions** tab in MPC Bridge ([section 11](#11-mpc-bridge-copy-songs-from-your-mpc-to-your-mac)).
+you'll end up with two. Delete the old one from the **Expansions** tab in MPC Bridge ([section 11](#12-mpc-bridge-copy-songs-from-your-mpc-to-your-mac)).
 
 ### Option B: Export and copy by USB
 
@@ -250,7 +331,7 @@ Export options:
 
 ---
 
-## 11. MPC Bridge: copy songs from your MPC to your Mac
+## 12. MPC Bridge: copy songs from your MPC to your Mac
 
 **📡 MPC Bridge** (top right, next to the connection light) works the other way round from Send to MPC: it copies
 things **from** your MPC to your Mac over Wi-Fi. It needs the same setup as [section 2](#2-set-up-your-mpc-for-wi-fi-sending-optional).

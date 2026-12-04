@@ -169,6 +169,22 @@
         </div>
       </div>
     </section>
+
+    <!-- EXPANSION AUTOMATRON: per-pad recipes (rules + actions) that find and set up samples -->
+    <div class="gutter" title="Drag to resize · double-click to reset"></div>
+    <section class="panel col-auto" id="auto" data-col="auto">
+      <h2><em>&#9881;</em>Expansion Automatron</h2>
+      <div class="au-tools">
+        <button class="btn small primary" id="auBuildPad" title="Find a sample for the selected pad(s) and set it up">&#9654; Build</button>
+        <button class="btn small" id="auBuildBank" title="Build every pad with a recipe in this bank">Build bank</button>
+        <button class="btn small" id="auBuildKit" title="Build every pad with a recipe in this kit (all 8 banks)">Build kit</button>
+      </div>
+      <div class="au-status" id="auStatus"></div>
+      <div class="au-grid" id="auGrid"></div>
+      <div class="banks au-banks" id="auBanks"></div>
+      <div id="auEdit"></div>
+      <datalist id="auFolders"></datalist>
+    </section>
   </main>
 
   <!-- TEST SEQUENCER (preview only — never exported) -->
@@ -196,6 +212,7 @@
 <script src="app.js"></script>
 <script src="layout.js"></script>
 <script src="browser.js"></script>
+<script src="automatron.js"></script>
 <script src="bridge.js"></script>
 </body>
 </html>
