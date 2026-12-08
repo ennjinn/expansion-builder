@@ -1297,6 +1297,7 @@ function playRow(r, when, vel) { return playPad(r.i, { quad: r.q, velocity: vel,
 function seqTick() {
   const c = Audio.ctx, horizon = c.currentTime + 0.12;
   if (seq.nextT < c.currentTime - 0.25) seq.nextT = c.currentTime + 0.03; // timers were throttled: skip ahead instead of bursting
+  if (seq.nextT > c.currentTime + 1) { seq.nextT = c.currentTime + 0.03; seq.marks = []; seq.releases = []; } // a fresh audio context (its clock restarts at 0)
   while (seq.nextT < horizon) {
     const st = seq.step, t = seq.nextT, d = stepDur();
     for (const r of seqRows()) {

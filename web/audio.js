@@ -6,16 +6,34 @@
 const Audio = (() => {
   let ctx = null;
   const master = () => { ensure(); return ctx._master; };
+  function make() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -6; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.12;
+    const g = ctx.createGain(); g.gain.value = 0.85;
+    g.connect(comp); comp.connect(ctx.destination);
+    ctx._master = g;
+    ctx.onstatechange = () => { if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') heal(); };
+  }
+  // WebKit can leave the context "interrupted" (another app or WebView took the audio device, the output changed,
+  // the Mac slept) and then everything plays silently. Try to resume; if it is still not running shortly after,
+  // throw that context away and start a fresh one (AudioBuffers work in any context, so nothing needs reloading).
+  let healT = 0;
+  function heal() {
+    const c = ctx; if (!c) return;
+    c.resume().catch(() => {});
+    if (healT) return;
+    healT = setTimeout(() => {
+      healT = 0;
+      if (ctx !== c || c.state === 'running') return;
+      console.warn('Audio: context stuck in', c.state, '- starting a new one');
+      try { c.onstatechange = null; c.close(); } catch (e) {}
+      ctx = null; make();
+    }, 500);
+  }
   function ensure() {
-    if (!ctx) {
-      ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -6; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.12;
-      const g = ctx.createGain(); g.gain.value = 0.85;
-      g.connect(comp); comp.connect(ctx.destination);
-      ctx._master = g;
-    }
-    if (ctx.state === 'suspended') ctx.resume();
+    if (!ctx || ctx.state === 'closed') make();
+    if (ctx.state !== 'running') heal();
     return ctx;
   }
 

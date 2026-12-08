@@ -24,7 +24,8 @@
       <button class="btn bridge-btn" id="bridgeBtn" title="Grab projects and audio from your MPC over Wi-Fi">📡 MPC Bridge <span class="caret">▾</span></button>
       <button class="btn ghost" data-act="new">New</button>
       <button class="btn ghost" data-act="open">Open…</button>
-      <button class="btn ghost" data-act="save">Save</button>
+      <button class="btn ghost" data-act="save" title="Save (⌘S)">Save</button>
+      <button class="btn ghost" data-act="saveAs" title="Save a copy under a new name (⇧⌘S)">Save As…</button>
     </div>
     <div id="bridgePop" class="bridge-pop" hidden>
       <div class="bp-head">
@@ -178,7 +179,10 @@
         <button class="btn small primary" id="auBuildPad" title="Find a sample for the selected pad(s) and set it up">&#9654; Build</button>
         <button class="btn small" id="auBuildBank" title="Build every pad with a recipe in this bank">Build bank</button>
         <button class="btn small" id="auBuildKit" title="Build every pad with a recipe in this kit (all 8 banks)">Build kit</button>
+        <button class="btn small" id="auImportBtn" title="Copy one bank's rules and actions from another project into a bank here">Load bank rules…</button>
+        <label class="au-key"><span>Target pitch</span><select id="auKey"></select></label>
       </div>
+      <div class="sect au-import" id="auImport" hidden></div>
       <div class="au-status" id="auStatus"></div>
       <div class="au-grid" id="auGrid"></div>
       <div class="banks au-banks" id="auBanks"></div>

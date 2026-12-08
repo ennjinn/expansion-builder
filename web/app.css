@@ -465,6 +465,14 @@ h2 .col-fold { margin-left: auto; }
 .col-auto > h2 em { background: var(--violet); box-shadow: 0 0 0 4px var(--violet-soft); color: #12091f; font-size: 14px; }
 .au-tools { display: flex; gap: 6px; flex-wrap: wrap; }
 .au-tools .btn.primary { min-width: 104px; }
+.au-import { margin-top: 8px; }
+.au-import .au-imp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; font-size: 12px; }
+.au-import .au-imp-row > span:first-child { width: 78px; color: var(--faint); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.au-import .au-imp-file { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); }
+.au-import .banks { margin: 0; gap: 5px; }
+.au-import .bank { width: auto; flex: 1; height: 26px; font-size: 12px; max-width: 40px; }
+.au-import .bank.on { background: var(--violet); border-color: var(--violet); color: #12091f; }
+.au-import .bank:disabled { opacity: .3; cursor: default; }
 .au-status { color: var(--faint); font-size: 11px; margin: 8px 2px 8px; }
 .au-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; background: #0d0d10; border-radius: 14px; border: 1px solid #26262c; flex: none; }
 .au-pad { position: relative; aspect-ratio: 1; border-radius: 9px; background: linear-gradient(180deg, #24242a, #1f1f24); border: 1px dashed #3a3a42; cursor: pointer; overflow: hidden; }
@@ -475,6 +483,9 @@ h2 .col-fold { margin-left: auto; }
 .au-pad.custom.sel { box-shadow: 0 0 0 2px var(--pc), 0 0 16px color-mix(in srgb, var(--pc) 40%, transparent); }
 .au-pad.msel { box-shadow: 0 0 0 2px var(--amber); }
 .au-pad.drop { box-shadow: 0 0 0 2px var(--green); }
+.au-dice { position: absolute; right: 4px; bottom: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: rgba(0, 0, 0, .35); font-size: 13px; line-height: 22px; cursor: pointer; opacity: .55; transition: opacity .12s, transform .25s; }
+.au-pad:hover .au-dice { opacity: 1; }
+.au-dice:hover { background: rgba(0, 0, 0, .6); transform: rotate(-20deg) scale(1.1); }
 .au-pad .pad-lbl { left: 6px; top: 5px; font-size: 10px; color: var(--violet); }
 .au-pad.custom .pad-lbl { color: color-mix(in srgb, var(--pc) 65%, #fff); }
 .au-mp { position: absolute; right: 5px; top: 5px; font: 700 7.5px var(--mono); color: var(--violet); letter-spacing: .06em; }
@@ -536,3 +547,7 @@ h2 .col-fold { margin-left: auto; }
 .au-sumpad { color: var(--dim); }
 .au-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; vertical-align: -1px; }
 .au-clip .au-add { max-width: 190px; }
+
+.au-key { margin-left: auto; white-space: nowrap; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .08em; }
+.au-key select { font-size: 13px; font-weight: 600; padding: 4px 22px 4px 8px; color: var(--text, inherit); text-transform: none; letter-spacing: 0; }
+.au-text { width: 120px; }

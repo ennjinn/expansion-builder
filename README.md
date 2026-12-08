@@ -33,12 +33,15 @@ Requires macOS 13.4 or later (Apple Silicon or Intel). Windows support is planne
   with a **Zero crossing** button that snaps the start to the exact point the sound comes in.
 - **Mute groups by colour.** One click gives every pad of the same colour (across all 8 banks) the same mute group.
 - **Sample Library.** Indexes your samples folder and sorts it into categories (kicks, snares, hats, loops, …)
-  automatically. A built-in tuner shows the pitch of the sound you just played.
+  automatically, including drum-machine shorthand file names. A built-in tuner shows the pitch of the sound you just played.
 - **Expansion Automatron.** Give pads recipes instead of samples. Rules choose the sound from your Sample Library
-  (drum type, pitch, folder, file name, pack, file type, length). Actions then set it up: zero-crossing start,
-  tune to note, articulations (including random ones per corner), level, pan, velocity, amp envelope, filter and
-  X/Y expression. Includes presets, a plain-English summary of each recipe, and copy/paste between pads. One
-  click builds a pad, a bank or the whole kit.
+  (drum type, pitch, folder, file name, pack, file type, length, number of hits). Actions then set it up:
+  zero-crossing start, chopping loops and breaks at their transients, tune to note, random transposes,
+  articulations (random ones per corner, with a chance setting), level, pan, velocity, amp envelope, filter and
+  X/Y expression. One **Target pitch** retunes every recipe in the kit. Includes presets, a plain-English summary
+  of each recipe, copy/paste between pads, **Load bank rules…** from another project, and a 🎲 on each pad to
+  re-roll it. One click builds a pad, a bank or the whole kit. `tools/make_automatron_template.mjs` writes a
+  ready-made four-bank template (basics, percussion, chopped loops, chopped breaks).
 - **Amp envelope and filter** for every pad (AD / AHDSR, 31 MPC filter types with their own envelope), heard in
   the preview and written to the export.
 - **Expansion Samples.** Every sound used in the project, with Fill empty pads and Remove unused. It's folded by default.

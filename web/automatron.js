@@ -34,6 +34,7 @@ const Automatron = (() => {
     pack: { label: 'Pack', ops: [['is', 'is'], ['not', 'is not']], cheap: true, def: '', hint: 'The pack, as the Sample Library lists it.' },
     ext: { label: 'File type', ops: [['is', 'is'], ['not', 'is not']], cheap: true, def: 'wav', hint: 'WAV, AIFF, MP3…' },
     length: { label: 'Length', ops: [['lt', 'shorter than'], ['gt', 'longer than']], cheap: false, def: 1, hint: 'How long the file plays, in seconds.' },
+    hits: { label: 'Hits', ops: [['gt', 'at least'], ['lt', 'fewer than']], cheap: false, def: 6, hint: 'How many separate hits (transients) the sound has: a one-shot has 1, a loop or break has many. Use “at least 6” to keep one-shots out of a loop pad.' },
   };
   const EXTS = [['wav', 'WAV'], ['aif', 'AIFF'], ['mp3', 'MP3'], ['flac', 'FLAC'], ['m4a', 'M4A / AAC'], ['caf', 'CAF'], ['ogg', 'OGG']];
   const extOf = rel => { const m = rel.match(/\.([a-z0-9]+)$/i); const e = m ? m[1].toLowerCase() : ''; return e === 'aiff' || e === 'aifc' ? 'aif' : e === 'wave' ? 'wav' : e; };
@@ -51,11 +52,16 @@ const Automatron = (() => {
       say: A => `start ${+A.v} ms in` },
     reverse: { group: 'Start & direction', label: 'Direction', q: true, params: [P('v', 'seg', '', { opts: [[true, 'Reverse'], [false, 'Forward']], def: true })],
       say: A => A.v ? 'play in reverse' : 'play forward' },
+    chop: { group: 'Start & direction', label: 'Chop at transients', q: true, hint: 'For loops and breaks: finds the hits in the sample and starts each corner on a different one (snapped to a zero crossing). Corner 1 gets the first slice. Pair it with an Amp envelope decay so each chop stays short.',
+      params: [P('pick', 'seg', 'Slices', { opts: [['strong', 'Strongest hits'], ['order', 'First hits'], ['rand', 'Random hits']], def: 'strong' })],
+      say: A => `chop at the ${A.pick === 'order' ? 'first' : A.pick === 'rand' ? 'random' : 'strongest'} hits (one per corner)` },
     // ---- pitch
-    tuneNote: { group: 'Pitch', label: 'Tune to note', q: true, params: [P('v', 'note', 'Note', { def: 'C' })], hint: 'Measures the sound’s pitch and tunes it to the nearest copy of this note (never more than 6 semitones): Tune for whole semitones, Fine for the rest.',
-      say: A => `tune to ${A.v}` },
+    tuneNote: { group: 'Pitch', label: 'Tune to note', q: true, params: [P('v', 'note', 'Note', { def: 'C' }), P('unclear', 'seg', 'If the pitch is unclear', { opts: [['tune', 'Tune anyway'], ['skip', 'Leave it']], def: 'tune' })], hint: 'Measures the sound’s pitch and tunes it to the nearest copy of this note (never more than 6 semitones): Tune for whole semitones, Fine for the rest. Setting the Target pitch at the top sets this note on every pad.',
+      say: A => `tune to ${A.v}${degOf(A.v, true)}${A.unclear === 'skip' ? ' (if it has a clear pitch)' : ''}` },
     transpose: { group: 'Pitch', label: 'Transpose', q: true, params: [P('v', 'num', 'By', { min: -36, max: 36, step: 1, unit: 'st', def: 12 })], hint: 'Adds to Tune (e.g. after Tune to note, −12 drops it an octave).',
       say: A => `transpose ${sgn(A.v, ' st')}` },
+    transposeAny: { group: 'Pitch', label: 'Transpose by one of…', q: true, params: [P('v', 'text', 'Semitones', { def: '-5, 5, -2, 2', ph: 'e.g. 3, 5' })], hint: 'Picks one of these amounts at random for each corner (and again on every build), and adds it to Tune.',
+      say: A => `transpose by one of ${transList(A.v).map(n => sgn(n)).join(' / ') || '(nothing)'} st` },
     fine: { group: 'Pitch', label: 'Fine tune', q: true, params: [P('v', 'num', 'By', { min: -99, max: 99, step: 1, unit: 'ct', def: 0 })], hint: 'Adds to Fine (cents).',
       say: A => `fine tune ${sgn(A.v, ' ct')}` },
     // ---- level, pan, velocity
@@ -66,8 +72,8 @@ const Automatron = (() => {
     vel: { group: 'Level, pan & velocity', label: 'Velocity range', q: true, params: [P('lo', 'num', 'From', { min: 0, max: 127, step: 1, def: 0 }), P('hi', 'num', 'to', { min: 0, max: 127, step: 1, def: 127 })], hint: 'Which velocities play the sample.',
       say: A => `velocity ${A.lo}–${A.hi}` },
     // ---- articulation
-    art: { group: 'Articulation', label: 'Articulation', q: true, params: [P('v', 'art', '', { def: 'rand' })], hint: 'A flam, drag, roll, rudiment or note repeat from the MPC’s library. Random picks again for each corner and each build.',
-      say: A => A.v === 'off' ? 'no articulation' : A.v === 'rand' ? 'a random articulation' : String(A.v).startsWith('g:') ? `a random ${A.v.slice(2)} articulation` : artName(+A.v) },
+    art: { group: 'Articulation', label: 'Articulation', q: true, params: [P('v', 'art', '', { def: 'rand' }), P('chance', 'num', 'Chance', { min: 0, max: 100, step: 5, unit: '%', def: 100, show: A => A.v !== 'off' })], hint: 'A flam, drag, roll, rudiment or note repeat from the MPC’s library. Random picks again for each corner and each build. Chance below 100% leaves some corners as a plain hit (rolled per corner, per build).',
+      say: A => (A.v === 'off' ? 'no articulation' : A.v === 'rand' ? 'a random articulation' : String(A.v).startsWith('g:') ? `a random ${A.v.slice(2)} articulation` : artName(+A.v)) + (A.v !== 'off' && +A.chance < 100 ? ` (${+A.chance}% chance each, else a plain hit)` : '') },
     artSpeed: { group: 'Articulation', label: 'Articulation speed', q: true, params: [P('scale', 'seg', 'Speed', { opts: [[0, '×½'], [1, '×1'], [2, '×2']], def: 1 }), P('x', 'num', 'Fine', { min: 0.5, max: 2, step: 0.01, unit: '×', def: 1 })],
       say: A => `articulation speed ${['×½', '×1', '×2'][A.scale ?? 1]}${+A.x !== 1 ? ` · ×${A.x}` : ''}` },
     artFeel: { group: 'Articulation', label: 'Articulation dynamics & stereo', q: true, params: [P('dyn', 'num', 'Dynamics', { min: 0, max: 200, step: 1, unit: '%', def: 100 }), P('st', 'num', 'Stereo', { min: 0, max: 100, step: 1, unit: '%', def: 100 })],
@@ -87,6 +93,7 @@ const Automatron = (() => {
     expr: { group: 'MPCe expression', label: 'Pad X / Y expression', q: false, mpce: true, hint: 'Slide your finger on the MPC pad: X opens a low-pass filter, Y adds resonance.',
       params: [pct('x', 'X → cutoff', 50), pct('y', 'Y → resonance', 0)], say: A => `X → cutoff ${A.x}%, Y → resonance ${A.y}%` },
   };
+  const transList = v => String(v ?? '').split(/[\s,;\/]+/).map(x => parseInt(x.replace('−', '-'), 10)).filter(n => isFinite(n) && Math.abs(n) <= 36);
   const ACT_GROUPS = [...new Set(Object.values(ACTS).map(d => d.group))];
 
   /* ================================================================ recipes */
@@ -147,8 +154,43 @@ const Automatron = (() => {
   ];
   function act(type, o = {}) { return { ...newAction(type), ...o }; }
 
+  /* ================================================================ target pitch */
+  // One note for the whole kit. Changing it moves every Pitch rule and every Tune to note action on every pad by the
+  // same interval (the shortest way round), so a kit designed around F# becomes a kit around G with one click.
+  const keyOf = (k = kit()) => (k.autoKey && noteIndex(k.autoKey) >= 0 ? NOTE_ALIASES[k.autoKey] || k.autoKey : '');
+  // A note's place relative to the Target pitch, e.g. " · 4th of B" (blank when no target pitch is set).
+  const DEGS = ['root', '♭2', '2nd', '♭3', '3rd', '4th', '♭5', '5th', '♭6', '6th', '♭7', '7th'];
+  const degOf = (v, paren = false) => {
+    const k = keyOf(), i = noteIndex(v); if (!k || i < 0) return '';
+    const d = DEGS[(i - noteIndex(k) + 12) % 12], t = d === 'root' ? `root` : `${d} of ${k}`;
+    return paren ? ` (${t})` : ` · ${t}`;
+  };
+  /** Every note a recipe aims at: [{ get, set }] (pitch rules with a note, Tune to note actions). */
+  function noteSlots(R) {
+    const o = [];
+    for (const g of R.rules) for (const r of g) if (r.f === 'pitch' && noteIndex(r.v) >= 0) o.push(r);
+    for (const A of R.actions) if (A.type === 'tuneNote' && noteIndex(A.v) >= 0) o.push(A);
+    return o;
+  }
+  /** Points every note in a recipe at one note; returns how many changed. */
+  function snapNotes(R, note) { let n = 0; for (const x of noteSlots(R)) if (x.v !== note) { x.v = note; n++; } return n; }
+  function setKey(note) {
+    const want = NOTE_ALIASES[note] || note;
+    if (noteIndex(want) < 0) return;
+    let n = 0;
+    // Every Pitch rule (keeping its range, e.g. within ±1 st) and every Tune to note action aims at the target pitch.
+    edit(() => { for (let i = 0; i < 128; i++) { const R = recipe(i); if (R) n += snapNotes(R, want); } kit().autoKey = want; });
+    toast(`Target pitch ${want}: ${n} pitch rule${n === 1 ? '' : 's'} and Tune to note action${n === 1 ? '' : 's'} now aim at ${want}. Build again to hear it.`);
+  }
+  function renderKey() {
+    const s = el('auKey'); if (!s) return;
+    const v = keyOf(); let n = 0; for (let i = 0; i < 128; i++) { const R = recipe(i); if (R) n += noteSlots(R).length; }
+    s.innerHTML = (v ? '' : opt('', '—', '')) + noteOptions(v, false, false);
+    s.title = `Sets all ${n} note${n === 1 ? '' : 's'} in this kit’s Pitch rules (keeping their range) and Tune to note actions to this note.`;
+  }
+
   /* ================================================================ state */
-  const au = { bank: 0, pad: 0, sel: new Set(), focus: false, building: false, cancel: false };
+  const au = { bank: 0, pad: 0, sel: new Set(), focus: false, building: false, cancel: false, hist: new Map() };
   const autoOf = (k = kit()) => {
     if (!Array.isArray(k.auto) || k.auto.length !== 128) k.auto = Array.from({ length: 128 }, (_, i) => (k.auto || [])[i] || null);
     return k.auto;
@@ -197,6 +239,7 @@ const Automatron = (() => {
         return pcDist(pc, want) <= (r.op === 'near2' ? 2 : r.op === 'near1' ? 1 : 0);
       }
       case 'length': { if (!info) return null; const s = +v || 0; return r.op === 'gt' ? info.dur > s : info.dur < s; }
+      case 'hits': { if (!info) return null; const h = info.hits ?? 0, n = +v || 0; return r.op === 'gt' ? h >= n : h < n; }
     }
     return true;
   }
@@ -239,26 +282,38 @@ const Automatron = (() => {
   async function analyzeRel(rel) {
     if (infoCache.has(rel)) return infoCache.get(rel);
     let info;
-    try { const b = await decodeRel(rel); const t = Tuner.analyze(b); info = { hz: t ? t.hz : 0, conf: t ? t.confidence : 0, dur: b.duration }; }
+    try { const b = await decodeRel(rel); const t = Tuner.analyze(b); info = { hz: t ? t.hz : 0, conf: t ? t.confidence : 0, dur: b.duration, hits: transients(b).length }; }
     catch (e) { info = { hz: 0, conf: 0, dur: 0, bad: true }; }
     infoCache.set(rel, info);
     return info;
+  }
+  /** A random order over the pool that spreads picks across packs: each draw picks a random pack, then a random
+   *  sound in it, so a huge pack doesn't win most rolls and consecutive picks rarely come from the same place. */
+  function shuffled(pool) {
+    const st = lib(), by = new Map();
+    for (const i of pool) { const p = st.packOf ? st.packOf[i] : 0; let a = by.get(p); if (!a) by.set(p, a = []); a.push(i); }
+    const packs = [...by.values()];
+    return () => {
+      if (!packs.length) return -1;
+      const pi = Math.floor(Math.random() * packs.length), a = packs[pi], j = Math.floor(Math.random() * a.length);
+      const v = a[j]; a[j] = a[a.length - 1]; a.pop();
+      if (!a.length) { packs[pi] = packs[packs.length - 1]; packs.pop(); }
+      return v;
+    };
   }
   /** Up to n random matches: { picks: [{ rel, info }], pool, tried }. */
   async function find(R, n, exclude, onTry) {
     const pool = candidates(R, exclude), out = [];
     if (!pool.length) return { picks: out, pool: 0, tried: 0 };
-    const t0 = performance.now(), audio = needsAudio(R);
+    const t0 = performance.now(), audio = needsAudio(R), next = shuffled(pool);
     let tried = 0;
-    for (let k = 0; k < pool.length && out.length < n; k++) {
-      const j = k + Math.floor(Math.random() * (pool.length - k));     // lazy Fisher–Yates
-      [pool[k], pool[j]] = [pool[j], pool[k]];
-      const rel = lib().rel[pool[k]];
+    for (let idx = next(); idx >= 0 && out.length < n; idx = next()) {
+      const rel = lib().rel[idx];
       if (!audio) { out.push({ rel, info: null }); continue; }
       if (au.cancel || tried >= MAX_TRIES || performance.now() - t0 > MAX_MS) break;
       tried++; if (onTry && tried % 4 === 1) onTry(tried, pool.length);
       const info = await analyzeRel(rel);
-      if (!info.bad && evalRecipe(R, pool[k], info) === true) out.push({ rel, info });
+      if (!info.bad && evalRecipe(R, idx, info) === true) out.push({ rel, info });
     }
     return { picks: out, pool: pool.length, tried };
   }
@@ -284,6 +339,55 @@ const Automatron = (() => {
     return { tune: st, fine: cents - st * 100 };
   }
   const c01 = v => clamp((+v || 0) / 100, 0, 1);
+
+  /** Transients in a loop or break: [{ ms, s (strength) }], each snapped back to the zero crossing just before the hit. */
+  const hitCache = new WeakMap();
+  function transients(buf) {
+    if (hitCache.has(buf)) return hitCache.get(buf);
+    const sr = buf.sampleRate, n = buf.length, chs = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    const x = new Float32Array(n); for (const ch of chs) for (let i = 0; i < n; i++) x[i] += ch[i] / chs.length;
+    const hop = Math.max(1, Math.round(sr * 0.005)), F = Math.floor(n / hop);
+    // energy of the first difference (favours the click of a hit over sustained low end), per 5 ms frame
+    const E = new Float32Array(F);
+    for (let f = 0; f < F; f++) { let e = 0; const a = f * hop, b = Math.min(n, a + hop); for (let i = Math.max(1, a); i < b; i++) { const d = x[i] - x[i - 1]; e += d * d; } E[f] = Math.sqrt(e / hop); }
+    // onset strength: rise over the recent past (≈20 ms)
+    const flux = new Float32Array(F); let mx = 0;
+    for (let f = 0; f < F; f++) { let m = 0; for (let k = 1; k <= 4; k++) m = Math.max(m, f - k >= 0 ? E[f - k] : 0); flux[f] = Math.max(0, E[f] - m * 1.1); mx = Math.max(mx, flux[f]); }
+    const out = [];
+    if (mx > 0) {
+      const gap = Math.round(0.09 / 0.005), W = Math.round(0.4 / 0.005);   // 90 ms between hits; 400 ms local average
+      let last = -1e9;
+      for (let f = 0; f < F; f++) {
+        if (flux[f] < mx * 0.08) continue;
+        let peak = true; for (let k = Math.max(0, f - 4); k <= Math.min(F - 1, f + 4); k++) if (flux[k] > flux[f]) { peak = false; break; }
+        if (!peak) continue;
+        let sum = 0, c = 0; for (let k = Math.max(0, f - W); k < Math.min(F, f + W); k++) { sum += flux[k]; c++; }
+        if (flux[f] < 1.5 * sum / c) continue;
+        if (f - last < gap) { if (out.length && flux[f] > out[out.length - 1].s) { out.pop(); } else continue; }
+        // walk back from the frame to where the hit starts, then to the zero crossing before it
+        let at = f * hop; const lim = Math.max(0, at - Math.round(sr * 0.01));
+        for (let i = at; i > lim; i--) { if ((x[i] > 0) !== (x[i - 1] > 0)) { at = Math.abs(x[i - 1]) <= Math.abs(x[i]) ? i - 1 : i; break; } }
+        out.push({ ms: at / sr * 1000, s: flux[f] }); last = f;
+      }
+      if (out.length && out[0].ms > 60) {                 // the downbeat, even if it fades in
+        let pk = 0; for (let j = 0, m = Math.min(n, sr); j < m; j++) pk = Math.max(pk, Math.abs(x[j]));
+        let i = 0; const thr = pk * 0.1;
+        while (i < n && Math.abs(x[i]) < thr) i++;
+        if (i / sr * 1000 < out[0].ms - 60) out.unshift({ ms: i / sr * 1000, s: mx });
+      }
+    }
+    hitCache.set(buf, out);
+    return out;
+  }
+  /** k slice starts (ms) in time order. 'strong' always keeps the first hit (the downbeat) for corner 1. */
+  function chopPoints(buf, k, pick = 'strong') {
+    const h = transients(buf); if (!h.length) return [];
+    let sel;
+    if (pick === 'order') sel = h.slice(0, k);
+    else if (pick === 'rand') { const p = h.slice(); for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } sel = p.slice(0, k); }
+    else sel = [h[0], ...h.slice(1).sort((a, b) => b.s - a.s).slice(0, k - 1)];
+    return sel.sort((a, b) => a.ms - b.ms).map(x => x.ms);
+  }
   async function applyAction(p, A, log) {
     const ts = targets(p, A.q), Ls = ts.flatMap(t => t.layers.filter(L => L.sample && samples.has(L.sample)));
     const maxStart = L => Math.max(1, Math.floor(samples.get(L.sample).dur * 1000) - 5);
@@ -291,15 +395,30 @@ const Automatron = (() => {
       case 'zc': for (const L of Ls) { const r = await findZeroCrossingStart(samples.get(L.sample)); if (r) L.start = Math.min(maxStart(L), r.start); } break;
       case 'start': for (const L of Ls) L.start = clamp(+A.v || 0, 0, maxStart(L)); break;
       case 'reverse': for (const L of Ls) L.reverse = !!A.v; break;
+      case 'chop': {
+        const by = new Map();                               // sample -> its layers, in corner order
+        for (const t of ts) for (const L of t.layers) if (L.sample && samples.has(L.sample)) { if (!by.has(L.sample)) by.set(L.sample, []); by.get(L.sample).push(L); }
+        for (const [sid, list] of by) {
+          const s = samples.get(sid), hits = chopPoints(s.buffer, list.length, A.pick);
+          if (!hits.length) { log.push('no hits found to chop'); continue; }
+          list.forEach((L, n) => { L.start = Math.min(maxStart(L), hits[n % hits.length]); });
+        }
+        break;
+      }
       case 'tuneNote':
         for (const L of Ls) {
           const res = Tuner.analyze(samples.get(L.sample).buffer), t = res && tuneTo(res.hz, A.v);
           if (!t) { log.push(`no clear pitch to tune to ${A.v}`); continue; }
-          if (res.confidence < PITCHED_CONF) log.push(`pitch unclear, tuned to ${A.v} anyway`);
+          if (res.confidence < PITCHED_CONF) { if (A.unclear === 'skip') continue; log.push(`pitch unclear, tuned to ${A.v} anyway`); }
           L.tune = t.tune; L.fine = t.fine;
         }
         break;
       case 'transpose': for (const L of Ls) L.tune = clamp((L.tune || 0) + (+A.v || 0), -36, 36); break;
+      case 'transposeAny': {
+        const l = transList(A.v); if (!l.length) break;
+        for (const t of ts) { const d = l[Math.floor(Math.random() * l.length)]; for (const L of t.layers) if (L.sample) L.tune = clamp((L.tune || 0) + d, -36, 36); }
+        break;
+      }
       case 'fine': for (const L of Ls) {
         const c = (L.tune || 0) * 100 + (L.fine || 0) + (+A.v || 0), st = clamp(Math.round(c / 100), -36, 36);
         L.tune = st; L.fine = clamp(c - st * 100, -99, 99);
@@ -307,7 +426,7 @@ const Automatron = (() => {
       case 'level': for (const L of Ls) L.level = clamp(+A.v || 0, -48, 0); break;
       case 'pan': for (const L of Ls) L.pan = clamp(Math.round(+A.v || 0), -50, 50); break;
       case 'vel': for (const L of Ls) { const lo = clamp(+A.lo | 0, 0, 127), hi = clamp(+A.hi | 0, 0, 127); L.vlo = Math.min(lo, hi); L.vhi = Math.max(lo, hi); } break;
-      case 'art': for (const t of ts) t.host.art = { ...newArt(), ...t.host.art, type: resolveArt(A.v) }; break;
+      case 'art': for (const t of ts) { const hit = A.v === 'off' || Math.random() * 100 < (A.chance ?? 100); t.host.art = { ...newArt(), ...t.host.art, type: hit ? resolveArt(A.v) : 0 }; } break;
       case 'artSpeed': for (const t of ts) { t.host.art.scale = clamp(+A.scale | 0, 0, 2); t.host.art.speed = clamp(Math.log2(clamp(+A.x || 1, 0.5, 2)) / 2 + 0.5, 0, 1); } break;
       case 'artFeel': for (const t of ts) { t.host.art.dynamics = clamp((+A.dyn || 0) / 200, 0, 1); t.host.art.stereo = c01(A.st); } break;
       case 'amp': p.amp = { ...newEnv(), ad: !!A.ad, fromEnd: !!A.fromEnd, attack: c01(A.attack), hold: c01(A.hold), decay: c01(A.decay), sustain: c01(A.sustain), release: c01(A.release) }; break;
@@ -345,8 +464,6 @@ const Automatron = (() => {
     if (!libReady()) { toast('Load your Sample Library first (the ⌕ Sample Library panel): the Automatron searches it.', true); return; }
     const k = kit(), jobs = indices.filter(i => active(recipe(i)));
     if (!jobs.length) { toast(indices.length > 1 ? 'No recipes there yet: give pads some rules first' : 'Add at least one rule to this pad first', true); return; }
-    const replacing = jobs.filter(i => padUsed(k.pads[i]));
-    if (!reroll && replacing.length && !confirm(`Replace ${replacing.length === 1 ? padLabel(replacing[0]) : replacing.length + ' pads'} that already ${replacing.length === 1 ? 'has' : 'have'} sounds? (Undo brings ${replacing.length === 1 ? 'it' : 'them'} back.)`)) return;
     // Don't reuse a sound that's already on another pad of this kit, or one this build already picked.
     const exclude = new Set(), root = lib().rootAbs + '/';
     k.pads.forEach((p, j) => { if (jobs.includes(j) && !reroll) return; for (const sid of padSamples(p)) { const s = samples.get(sid); if (s && s.srcPath && s.srcPath.startsWith(root)) exclude.add(s.srcPath.slice(root.length)); } });
@@ -357,13 +474,18 @@ const Automatron = (() => {
         const i = jobs[n], R = recipe(i), tag = `${padLabel(i)}${jobs.length > 1 ? ` (${n + 1}/${jobs.length})` : ''}`;
         busy(`Automatron · ${tag}: searching…`);
         const want = R.pad.mpce && R.per === 'quad' ? 4 : 1;
-        const res = await find(R, want, exclude, (t, pool) => busy(`Automatron · ${tag}: listening to ${t} of ${pool.toLocaleString()} candidates… (Esc stops)`));
+        const onTry = (t, pool) => busy(`Automatron · ${tag}: listening to ${t} of ${pool.toLocaleString()} candidates… (Esc stops)`);
+        // Re-rolls also skip the last few sounds this pad had, so repeated rolls keep finding new ones.
+        const hist = au.hist.get(i) || [];
+        let res = await find(R, want, new Set([...exclude, ...hist]), onTry);
+        if (!res.picks.length && hist.length && !au.cancel) res = await find(R, want, exclude, onTry);
         if (!res.picks.length) { fails.push(`${padLabel(i)} (${res.pool ? `none of the ${res.tried} checked fit` : 'nothing passes the rules'})`); continue; }
         const picks = [];
         for (const pk of res.picks) {
           const added = await importPaths([fullPath(pk.rel)]);
-          if (added[0]) { picks.push({ s: added[0], rel: pk.rel }); exclude.add(pk.rel); }
+          if (added[0]) { picks.push({ s: added[0], rel: pk.rel }); exclude.add(pk.rel); hist.push(pk.rel); }
         }
+        au.hist.set(i, hist.slice(-32));
         if (!picks.length) { fails.push(`${padLabel(i)} (could not read the file)`); continue; }
         busy(`Automatron · ${tag}: setting up the pad…`);
         const { p, log } = await makePad(R, picks, k.pads[i]);
@@ -435,7 +557,8 @@ const Automatron = (() => {
     const pr = PRESETS[n]; if (!pr) return;
     const dst = targetsSel(), hasAny = dst.some(i => active(recipe(i)) || (recipe(i) && recipe(i).actions.length));
     if (hasAny && !confirm(`Replace the recipe on ${dst.length === 1 ? padLabel(dst[0]) : dst.length + ' pads'} with “${pr.name}”?`)) return;
-    edit(() => { for (const i of dst) { const m = pr.make(); const d = newRecipe(); autoOf()[i] = normRecipe({ ...d, ...m, pad: { ...d.pad, ...m.pad } }); } });
+    const tk = keyOf();                                      // presets aim at the target pitch when one is set
+    edit(() => { for (const i of dst) { const m = pr.make(); const d = newRecipe(); const R = autoOf()[i] = normRecipe({ ...d, ...m, pad: { ...d.pad, ...m.pad } }); if (tk) snapNotes(R, tk); } });
     toast(`${pr.name} → ${dst.length === 1 ? padLabel(dst[0]) : dst.length + ' pads'}. ${pr.note}`);
   }
 
@@ -447,12 +570,13 @@ const Automatron = (() => {
       case 'type': return `${no ? 'not ' : ''}${v}`;
       case 'pitch': { const any = noteIndex(v) < 0;
         if (any) return no ? 'with no clear pitch' : 'with a clear pitch';
-        return r.op === 'near1' || r.op === 'near2' ? `pitched within ${r.op === 'near1' ? 1 : 2} st of ${v}` : `${no ? 'not ' : ''}pitched ${v}`; }
+        return r.op === 'near1' || r.op === 'near2' ? `pitched within ${r.op === 'near1' ? 1 : 2} st of ${v}${degOf(v, true)}` : `${no ? 'not ' : ''}pitched ${v}${degOf(v, true)}`; }
       case 'folder': return r.op === 'is' ? `in a folder named ${q_(v)}` : `${r.op === 'nothas' ? 'not ' : ''}in a folder containing ${q_(v)}`;
       case 'name': return r.op === 'starts' ? `named ${q_(v + '…')}` : `${r.op === 'nothas' ? 'not ' : ''}named like ${q_(v)}`;
       case 'pack': return `${no ? 'not ' : ''}from ${q_(v)}`;
       case 'ext': return `${no ? 'not ' : ''}a ${(EXTS.find(e => e[0] === v) || [, v])[1]} file`;
       case 'length': return `${r.op === 'gt' ? 'longer' : 'shorter'} than ${v} s`;
+      case 'hits': return r.op === 'gt' ? `with at least ${v} hits` : `with fewer than ${v} hits`;
     }
     return '';
   }
@@ -476,6 +600,7 @@ const Automatron = (() => {
       case 'pack': return (r.op === 'not' ? 'not ' : '') + v;
       case 'ext': return '.' + v;
       case 'length': return (r.op === 'gt' ? '>' : '<') + v + 's';
+      case 'hits': return (r.op === 'gt' ? '≥' : '<') + v + ' hits';
     }
     return '';
   };
@@ -493,7 +618,7 @@ const Automatron = (() => {
       html.push(`<div class="au-pad ${on ? 'set' : R ? 'part' : ''} ${sel ? 'sel' : ''} ${msel ? 'msel' : ''}${color}" data-ai="${i}" draggable="${R ? 'true' : 'false'}" title="${R ? esc(summary(R)) : 'Click to give this pad a recipe'}">
         <span class="pad-lbl">${padLabel(i)}</span>${R && R.pad.mpce ? '<span class="au-mp">MPCe</span>' : ''}
         ${R ? `<span class="au-sum">${esc(R.pad.name || summary(R) || 'No rules yet')}</span>
-        <span class="au-cnt">${R.rules.flat().length}R · ${R.actions.length}A${built && R.last ? ' · <b>✓</b>' : ''}</span>` : '<span class="au-sum dim">+</span>'}
+        <span class="au-cnt">${R.rules.flat().length}R · ${R.actions.length}A${built && R.last ? ' · <b>✓</b>' : ''}</span>${on ? `<button class="au-dice" data-adice="${i}" title="Roll: build ${padLabel(i)} again with a new random sound">🎲</button>` : ''}` : '<span class="au-sum dim">+</span>'}
       </div>`);
     }
     g.innerHTML = html.join('');
@@ -506,7 +631,7 @@ const Automatron = (() => {
 
   const opt = (v, t, on) => `<option value="${esc(v)}" ${String(on) === String(v) ? 'selected' : ''}>${esc(t)}</option>`;
   const typeOptions = v => Categorize.GROUPS.map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(c => opt(c, c, v)).join('')}</optgroup>`).join('');
-  const noteOptions = (v, any) => (any ? opt('', 'any clear pitch', v) : '') + NOTES.map(n => opt(n, n === 'Db' ? 'Db / C#' : n === 'Eb' ? 'Eb / D#' : n === 'Gb' ? 'Gb / F#' : n === 'Ab' ? 'Ab / G#' : n === 'Bb' ? 'Bb / A#' : n, NOTE_ALIASES[v] || v)).join('');
+  const noteOptions = (v, any, deg = true) => (any ? opt('', 'any clear pitch', v) : '') + NOTES.map(n => opt(n, (n === 'Db' ? 'Db / C#' : n === 'Eb' ? 'Eb / D#' : n === 'Gb' ? 'Gb / F#' : n === 'Ab' ? 'Ab / G#' : n === 'Bb' ? 'Bb / A#' : n) + (deg ? degOf(n) : ''), NOTE_ALIASES[v] || v)).join('');
   function valueWidget(r, path) {
     const a = `data-rv="${path}"`;
     switch (r.f) {
@@ -519,6 +644,7 @@ const Automatron = (() => {
         return `<select ${a}>${opt('', '(choose a pack)', r.v)}${packs.map(p => opt(p, p, r.v)).join('')}</select>`;
       }
       case 'length': return `<span class="au-num"><input type="number" ${a} min="0" step="0.05" value="${esc(r.v)}"><i>sec</i></span>`;
+      case 'hits': return `<span class="au-num"><input type="number" ${a} min="1" step="1" value="${esc(r.v)}"><i>hits</i></span>`;
       case 'folder': return `<input ${a} list="auFolders" value="${esc(r.v)}" placeholder="folder name (empty = ignored)" spellcheck="false">`;
       default: return `<input ${a} value="${esc(r.v)}" placeholder="text (empty = ignored)" spellcheck="false">`;
     }
@@ -551,6 +677,7 @@ const Automatron = (() => {
       case 'seg': return `<span class="au-p">${lab}<span class="seg mini" ${a}>${p.opts.map(([v, t]) => `<button data-v="${v}" class="${String(A[p.k]) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</span></span>`;
       case 'note': return `<span class="au-p">${lab}<select ${a}>${noteOptions(A[p.k], false)}</select></span>`;
       case 'art': return `<span class="au-p grow"><select ${a}>${artOptions(A[p.k])}</select></span>`;
+      case 'text': return `<span class="au-p">${lab}<input class="au-text" ${a} value="${esc(A[p.k])}" placeholder="${esc(p.ph || '')}" spellcheck="false"></span>`;
       case 'filt': return `<span class="au-p">${lab}<select ${a}>${FILTER_TYPES.map((t, n) => n ? opt(n, t, A[p.k]) : '').join('')}</select></span>`;
       default: return `<span class="au-p">${lab}<span class="au-num"><input type="number" ${a} min="${p.min}" max="${p.max}" step="${p.step}" value="${esc(A[p.k])}">${p.unit ? `<i>${p.unit}</i>` : ''}</span></span>`;
     }
@@ -625,7 +752,92 @@ const Automatron = (() => {
         <div class="lyr-actions"><button class="btn tiny" data-reroll title="Build this pad again with a different sound">🎲 Re-roll</button></div></div>` : ''}`;
     renderSummary(); scheduleCount(0);
   }
-  function render() { autoOf(); au.pad = clamp(au.pad, 0, 127); renderGrid(); renderEdit(); renderFolders(); }
+  function render() { autoOf(); au.pad = clamp(au.pad, 0, 127); renderKey(); renderGrid(); renderEdit(); renderFolders(); renderImport(); }
+
+  /* ================================================================ load a bank's rules from another project */
+  // imp: { path, name, kits: [{ name, auto, key }], kit, from, into } while the panel is open; null when closed.
+  let imp = null;
+  const bankCount = (auto, b) => (auto || []).slice(b * 16, b * 16 + 16).filter(r => r && ((r.rules || []).length || (r.actions || []).length)).length;
+  const bankUsed = (auto, b) => bankCount(auto, b) > 0;
+  /** Reads kits' recipes from an .ebproj folder, its project.json, or a bare JSON of recipes ({ auto: [...] } or [...]). */
+  async function readRecipeFile(path) {
+    let text;
+    if (/\.json$/i.test(path)) text = await bridge('readText', { path });
+    else text = await bridge('readText', { path: path.replace(/\/$/, '') + '/project.json' });
+    const j = JSON.parse(text);
+    const one = (auto, name, key) => ({ name, auto: Array.from({ length: 128 }, (_, i) => (auto || [])[i] || null), key: key || '' });
+    if (Array.isArray(j)) return [one(j, 'Recipes')];
+    if (j && Array.isArray(j.kits)) return j.kits.map((k, n) => one(k.auto, k.name || `Kit ${n + 1}`, k.autoKey));
+    if (j && Array.isArray(j.auto)) return [one(j.auto, j.name || 'Recipes', j.autoKey)];
+    throw new Error('No Automatron recipes found in that file');
+  }
+  async function impPick() {
+    let path;
+    try { path = await bridge('pickProjectToOpen'); } catch (e) { toast(e.message, true); return; }
+    if (!path) return;
+    try {
+      const kits = await readRecipeFile(path);
+      const kit = Math.max(0, kits.findIndex(k => k.auto.some(Boolean)));
+      const used = [...BANKS].map((_, b) => bankUsed(kits[kit].auto, b));
+      imp = { ...imp, path, name: path.split('/').filter(Boolean).pop(), kits, kit, from: used[imp.from] ? imp.from : Math.max(0, used.indexOf(true)) };
+      renderImport();
+    } catch (e) { toast('Could not read rules: ' + e.message, true); }
+  }
+  function impLoad() {
+    if (!imp || !imp.kits) return;
+    const src = imp.kits[imp.kit], from = imp.from, into = imp.into;
+    const n = bankCount(src.auto, from);
+    if (!n) { toast(`Bank ${BANKS[from]} in that file has no recipes`, true); return; }
+    const a = autoOf();
+    // Notes aim at this kit's target pitch; with none set yet, the kit takes the source's.
+    const tk = keyOf(), sk = NOTE_ALIASES[src.key] || src.key;
+    edit(() => {
+      for (let s = 0; s < 16; s++) {
+        const r = src.auto[from * 16 + s];
+        if (!r) { a[into * 16 + s] = null; continue; }
+        const { last, ...rest } = r, R = normRecipe(JSON.parse(JSON.stringify(rest)));
+        if (tk) snapNotes(R, tk);
+        a[into * 16 + s] = R;
+      }
+      if (!tk && noteIndex(sk) >= 0) kit().autoKey = sk;
+      au.bank = into; au.pad = into * 16; au.sel.clear();
+    });
+    toast(`Loaded ${n} recipe${n === 1 ? '' : 's'}: bank ${BANKS[from]} of “${imp.name}” → bank ${BANKS[into]}${tk ? ` (notes aim at ${tk})` : ''}`);
+    imp = null; renderImport();
+  }
+  function renderImport() {
+    const box = el('auImport'); if (!box) return;
+    const b = el('auImportBtn'); if (b) b.classList.toggle('on', !!imp);
+    box.hidden = !imp; if (!imp) { box.innerHTML = ''; return; }
+    const src = imp.kits && imp.kits[imp.kit], here = autoOf();
+    const banks = (attr, on, auto, dis) => `<span class="banks">${[...BANKS].map((c, n) => `<button class="bank ${n === on ? 'on' : ''} ${bankUsed(auto, n) ? 'used' : ''}" ${attr}="${n}" ${dis && !bankUsed(auto, n) ? 'disabled' : ''} title="${bankCount(auto, n)} recipe(s)">${c}</button>`).join('')}</span>`;
+    const n = src ? bankCount(src.auto, imp.from) : 0, hn = bankCount(here, imp.into);
+    box.innerHTML = `<h3>Load bank rules <span class="tag">rules, actions and pad settings</span></h3>
+      <div class="au-imp-row"><span>Into</span>${banks('data-iinto', imp.into, here)}</div>
+      <div class="au-imp-row"><span>From file</span><button class="btn tiny" data-ipick>Choose project…</button><span class="au-imp-file" title="${esc(imp.path || '')}">${esc(imp.name || 'an .ebproj project or a project.json')}</span></div>
+      ${src && imp.kits.length > 1 ? `<div class="au-imp-row"><span>Kit</span><select data-ikit>${imp.kits.map((k, i) => opt(i, k.name, imp.kit)).join('')}</select></div>` : ''}
+      ${src ? `<div class="au-imp-row"><span>From bank</span>${banks('data-ifrom', imp.from, src.auto, true)}</div>` : ''}
+      <div class="au-imp-row"><span></span>
+        <button class="btn small primary" data-iload ${n ? '' : 'disabled'}>Load ${src ? `${BANKS[imp.from]} → ${BANKS[imp.into]}` : ''}</button>
+        <button class="btn small" data-icancel>Cancel</button>
+        <span class="au-imp-file">${src ? `${n} recipe${n === 1 ? '' : 's'}${hn ? ` · replaces all 16 slots in bank ${BANKS[imp.into]} (${hn} in use)` : ''}${keyOf() ? ` · notes aim at ${keyOf()}` : ''}` : ''}</span></div>`;
+  }
+  function bindImport() {
+    el('auImportBtn').addEventListener('click', () => { imp = imp ? null : { into: au.bank, from: 0 }; renderImport(); });
+    el('auImport').addEventListener('click', e => {
+      const t = e.target, at = s => t.closest(s);
+      const bi = at('[data-iinto]'); if (bi) { imp.into = +bi.dataset.iinto; renderImport(); return; }
+      const bf = at('[data-ifrom]'); if (bf) { imp.from = +bf.dataset.ifrom; renderImport(); return; }
+      if (at('[data-ipick]')) { impPick(); return; }
+      if (at('[data-iload]')) { impLoad(); return; }
+      if (at('[data-icancel]')) { imp = null; renderImport(); }
+    });
+    el('auImport').addEventListener('change', e => {
+      if (e.target.dataset.ikit === undefined) return;
+      imp.kit = +e.target.value; const u = [...BANKS].map((_, b) => bankUsed(imp.kits[imp.kit].auto, b));
+      if (!u[imp.from]) imp.from = Math.max(0, u.indexOf(true)); renderImport();
+    });
+  }
 
   /* live "how many sounds pass" line */
   let countT = 0;
@@ -636,7 +848,7 @@ const Automatron = (() => {
     if (!active(R)) { m.textContent = ''; return; }
     if (!libReady()) { m.textContent = 'Load the Sample Library to see how many sounds match.'; return; }
     const n = candidates(R).length;
-    m.innerHTML = n ? `<b>${n.toLocaleString()}</b> sound${n > 1 ? 's' : ''} ${needsAudio(R) ? `pass the name / folder / type rules. Pitch${R.rules.some(g => g.some(r => r.f === 'length')) ? ' and length are' : ' is'} checked by listening, when building.` : `match. Build picks one at random.`}`
+    m.innerHTML = n ? `<b>${n.toLocaleString()}</b> sound${n > 1 ? 's' : ''} ${needsAudio(R) ? `pass the name / folder / type rules. ${(l => l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1].toLowerCase() + ' are' : l[0] + ' is')([...new Set(R.rules.flat().filter(r => !FIELDS[r.f].cheap).map(r => FIELDS[r.f].label))].map((x, n) => n ? x.toLowerCase() : x))} checked by listening, when building.` : `match. Build picks one at random.`}`
       : `<span style="color:var(--amber)">No sound in the library passes these rules.</span>`;
   }
   /* folder suggestions for the Folder rule */
@@ -655,13 +867,13 @@ const Automatron = (() => {
   /** Smart defaults: a new Pitch rule takes the note a Tune-to-note action aims at, and vice versa. */
   function smartRule(R, f) {
     const r = newRule(f);
-    if (f === 'pitch') { const t = R.actions.find(a => a.type === 'tuneNote'); if (t) { r.v = t.v; r.op = 'near1'; } }
+    if (f === 'pitch') { const t = R.actions.find(a => a.type === 'tuneNote'); if (t) { r.v = t.v; r.op = 'near1'; } else if (keyOf()) { r.v = keyOf(); r.op = 'near1'; } }
     if (f === 'type' && R.rules.some(g => g.some(x => x.f === 'type'))) r.op = 'not';
     return r;
   }
   function smartAction(R, type) {
     const A = newAction(type);
-    if (type === 'tuneNote') { const p = R.rules.flat().find(r => r.f === 'pitch' && noteIndex(r.v) >= 0); if (p) A.v = NOTE_ALIASES[p.v] || p.v; }
+    if (type === 'tuneNote') { const p = R.rules.flat().find(r => r.f === 'pitch' && noteIndex(r.v) >= 0); if (p) A.v = NOTE_ALIASES[p.v] || p.v; else if (keyOf()) A.v = keyOf(); }
     if (ACTS[type].q && R.pad.mpce && type === 'art') {       // next corner without an articulation yet
       const used = new Set(R.actions.filter(a => a.type === 'art').flatMap(a => qList(a.q)));
       if (used.size) A.q = [[1, 2, 3, 0].find(n => !used.has(n)) ?? 1];
@@ -677,6 +889,7 @@ const Automatron = (() => {
     grid.addEventListener('mousedown', e => {
       const pe = e.target.closest('.au-pad'); if (!pe || e.button !== 0) return;
       const i = +pe.dataset.ai;
+      if (e.target.closest('[data-adice]')) { e.preventDefault(); e.stopPropagation(); au.pad = i; au.sel.clear(); build([i], { reroll: true }); return; }
       if (e.shiftKey) { if (i !== au.pad) au.sel.has(i) ? au.sel.delete(i) : au.sel.add(i); renderGrid(); renderEdit(); return; }
       if (i !== au.pad || au.sel.size) { au.pad = i; au.sel.clear(); renderGrid(); renderEdit(); }
       if (padUsed(kit().pads[i])) {
@@ -710,6 +923,7 @@ const Automatron = (() => {
     el('auBuildPad').addEventListener('click', () => build(targetsSel()));
     el('auBuildBank').addEventListener('click', () => build(Array.from({ length: 16 }, (_, n) => au.bank * 16 + n)));
     el('auBuildKit').addEventListener('click', () => build(Array.from({ length: 128 }, (_, n) => n)));
+    el('auKey').addEventListener('change', e => setKey(e.target.value));
 
     // editor: typing (no re-render so the caret stays put)
     box.addEventListener('input', e => {
@@ -717,7 +931,11 @@ const Automatron = (() => {
       if (t.dataset.pname !== undefined) { edit(() => { R().pad.name = t.value; }, { full: false }); return; }
       if (t.dataset.pcustom !== undefined) { edit(() => { R().pad.color = t.value; }, { full: false }); const l = t.closest('.custom-sw'); if (l) l.style.background = t.value; return; }
       if (t.dataset.rv && t.tagName === 'INPUT') { const [g, r] = path2(t.dataset.rv); edit(() => { R().rules[g][r].v = t.type === 'number' ? (parseFloat(t.value) || 0) : t.value; }, { full: false }); return; }
-      if (t.dataset.ap && t.tagName === 'INPUT') { const [ai, k] = t.dataset.ap.split('.'); const v = parseFloat(t.value); if (isFinite(v)) edit(() => { R().actions[+ai][k] = v; }, { full: false }); }
+      if (t.dataset.ap && t.tagName === 'INPUT') {
+        const [ai, k] = t.dataset.ap.split('.');
+        if (t.classList.contains('au-text')) { edit(() => { R().actions[+ai][k] = t.value; }, { full: false }); return; }
+        const v = parseFloat(t.value); if (isFinite(v)) edit(() => { R().actions[+ai][k] = v; }, { full: false });
+      }
     });
     box.addEventListener('change', e => {
       const t = e.target, R = () => ensureRecipe(au.pad);
@@ -729,7 +947,7 @@ const Automatron = (() => {
       if (t.dataset.rv && t.tagName === 'SELECT') { const [g, r] = path2(t.dataset.rv); edit(() => { R().rules[g][r].v = t.value; }); return; }
       if (t.dataset.at) { const ai = +t.dataset.at; edit(() => { const old = R().actions[ai]; R().actions[ai] = { ...smartAction(R(), t.value), q: old.q }; }); return; }
       if (t.dataset.ap && t.tagName === 'SELECT') { const [ai, k] = t.dataset.ap.split('.'); edit(() => { R().actions[+ai][k] = k === 't' ? +t.value : (/^\d+$/.test(t.value) && k === 'v' && R().actions[+ai].type === 'art' ? +t.value : t.value); }); return; }
-      if (t.dataset.ap) { const [ai, k] = t.dataset.ap.split('.'), A = R().actions[+ai], p = ACTS[A.type].params.find(x => x.k === k); if (p) edit(() => { A[k] = clamp(+A[k] || 0, p.min, p.max); }); return; }
+      if (t.dataset.ap) { const [ai, k] = t.dataset.ap.split('.'), A = R().actions[+ai], p = ACTS[A.type].params.find(x => x.k === k); if (p && p.kind === 'text') { render(); return; } if (p) edit(() => { A[k] = clamp(+A[k] || 0, p.min, p.max); }); return; }
       if (t.dataset.addact !== undefined) { if (t.value) edit(() => { R().actions.push(smartAction(R(), t.value)); }); return; }
       if (t.dataset.pp) { edit(() => { R().pad[t.dataset.pp] = parseInt(t.value, 10) || 0; }); return; }
       if (t.dataset.ppmono !== undefined) { edit(() => { R().pad.mono = t.checked; }); return; }
@@ -782,6 +1000,6 @@ const Automatron = (() => {
     new MutationObserver(() => { renderFolders(); renderGrid(); scheduleCount(); }).observe(el('brCount'), { childList: true, characterData: true, subtree: true });
   }
 
-  bind(); render();
-  return { render, build, audition, au, recipe, ensureRecipe, normRecipe, evalRecipe, candidates, find, tuneTo, newRule, newAction, applyPreset, PRESETS, FIELDS, ACTS };
+  bind(); bindImport(); render();
+  return { render, setKey, keyOf, transients, chopPoints, build, audition, au, recipe, ensureRecipe, normRecipe, evalRecipe, candidates, find, tuneTo, newRule, newAction, applyPreset, PRESETS, FIELDS, ACTS };
 })();

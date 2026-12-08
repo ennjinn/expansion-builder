@@ -118,7 +118,8 @@ Use whichever way is quickest for you:
 - **Drag from Finder** onto a pad. Drop a **folder** to fill pads in order.
 - **Use the Sample Library** (the panel on the left). The first time, click **Folder…** to choose your
   samples folder (it defaults to `~/Documents/Samples`). Sounds are sorted into Kicks, Snares, Hi-Hats,
-  Loops and so on. Click a sound to hear it, then **drag it onto a pad**, or press **Enter**
+  Loops and so on, from their file and folder names. Drum-machine and multi-mic shorthand is understood too
+  (`CP`, `RS`, `HHO`, `CNA`, `SPLSH`, `gmsnr`, `ac2bsdrm`…), so far fewer sounds land in *Other Drums*. Click a sound to hear it, then **drag it onto a pad**, or press **Enter**
   (or double-click) to put it on the selected pad. The arrow keys move through the list.
 - **Use Expansion Samples.** Drop sounds into it, then drag them onto pads. **Fill empty pads** puts every
   unused sound onto the empty pads, starting from the current bank.
@@ -229,6 +230,15 @@ loaded, because that's where the Automatron searches.
 Above the rules, a purple box describes the recipe in plain English ("A01 will find a sound for all four corners
 that is Kicks, and pitched D or Db… 1. start at the zero crossing 2. BR: Flam…"), so you can check it at a glance.
 
+### Target pitch
+
+**Target pitch** (top right of the panel) is the note the kit is built around. Set it and every *Tune to note*
+action on every pad tunes to that note, and every *Pitch* rule aims at it with the same range: set B, and "within
+±1 st" means Bb, B or C. Then **Build kit** again to hear it. Presets and loaded bank rules aim at the target pitch
+too, and a new Pitch rule or Tune to note starts on it. Use *Transpose* actions for corners that should sit above
+or below it. Once a target pitch is set, every note menu and the purple summary show where each note sits against
+it (for example *E · 4th of B*), so you can see at a glance which pads are on the root, the 5th and so on.
+
 ### Rules: how to find a sample
 
 Use **+ Add rule…** to add a rule group. A sound has to match **every** group, and **any one** rule inside a
@@ -247,8 +257,9 @@ group (**+ or** adds another option to a group). For example:
 | **Pack** | a pack from the Sample Library's list |
 | **File type** | WAV, AIFF, MP3, FLAC… |
 | **Length** | shorter or longer than so many seconds |
+| **Hits** | how many separate hits (transients) it has: *at least 6* keeps one-shots out of a loop or break pad |
 
-The panel shows how many sounds pass. Pitch and length are checked by listening to candidates while
+The panel shows how many sounds pass. Pitch, length and hits are checked by listening to candidates while
 building, so those builds take a few seconds. Press **Esc** to stop one. Empty text rules are ignored.
 **♪ Audition a match** finds a sound and plays it without building anything. Hover over a rule for a tip.
 
@@ -259,10 +270,10 @@ reorder them), so *Tune to note D* followed by *Transpose −12* drops the sound
 
 | Group | Actions |
 | --- | --- |
-| Start & direction | **Snap start to zero crossing**, **Start point** (ms), **Direction** (forward / reverse) |
-| Pitch | **Tune to note** (measures the pitch and tunes to the nearest copy of that note, never more than 6 semitones, using Tune for whole semitones and Fine for the rest), **Transpose**, **Fine tune** |
+| Start & direction | **Snap start to zero crossing**, **Start point** (ms), **Direction** (forward / reverse), **Chop at transients** (for loops and breaks: each corner starts on a different hit, snapped to a zero crossing; pick the strongest hits, the first hits or random hits; corner 1 always gets the earliest one) |
+| Pitch | **Tune to note** (measures the pitch and tunes to the nearest copy of that note, never more than 6 semitones, using Tune for whole semitones and Fine for the rest; *If the pitch is unclear*: tune anyway or leave it), **Transpose**, **Transpose by one of…** (e.g. `-5, 5, -2, 2`: a random one per corner, every build), **Fine tune** |
 | Level, pan & velocity | **Level**, **Pan**, **Velocity range** |
-| Articulation | **Articulation** (one articulation, 🎲 Random (any), or 🎲 Random from a group like Rolls or Note Repeats), **Articulation speed** (×½ / ×1 / ×2 and fine), **Articulation dynamics & stereo** |
+| Articulation | **Articulation** (one articulation, 🎲 Random (any), or 🎲 Random from a group like Rolls or Note Repeats; **Chance** below 100% leaves some corners as a plain hit, so a pad gets anywhere from none to all of them), **Articulation speed** (×½ / ×1 / ×2 and fine), **Articulation dynamics & stereo** |
 | Amp envelope | **Amp envelope**: AD or AHDSR, decay from Start or End, attack, hold, decay, sustain, release |
 | Filter | **Filter** (type, cutoff, resonance) and **Filter envelope** (amount, shape, attack, decay, sustain, release) |
 | MPCe expression | **Pad X / Y expression** (X → cutoff, Y → resonance) |
@@ -285,13 +296,39 @@ Colour, MPCe on or off, One Shot or Note On, Mono, mute group and XY mode (snap 
 **Build** builds the selected pad(s), **Build bank** builds every recipe in the bank, and **Build kit** builds all
 8 banks. The sounds land on the same pads in the kit, ready to edit like any other pad, and **⌘Z** undoes a build.
 Within a kit, a build won't reuse a sound that's already on another pad. **🎲 Re-roll** rebuilds one pad with a
-different sound. Recipes are saved with the project.
+different sound; the **🎲** in the corner of each recipe pad does the same without selecting it first. Rolls pick
+a random pack first and then a random sound in it, so big packs don't dominate, and a pad's last rolls are skipped
+so you keep hearing new sounds. Building over a pad that already has sounds just replaces them (⌘Z brings them
+back). Recipes are saved with the project.
+
+### The four-bank template
+
+`tools/make_automatron_template.mjs` writes a blank project with recipes for a four-bank kit, around one target pitch:
+
+| Bank | Pads |
+| --- | --- |
+| **A · The Basics** | Kicks A01 A02 A05 (red, mute group 1). Snares A03 A07 and clap A06 (yellow, random articulations on corners 2–4). Closed hats A04 A08 A12, open hats A09–A11 (blue, mute group 2). Cymbals A13–A16 (pink, mute group 3). Each one: within ±1 st of its note, zero crossing, tuned to the note, corner 1 a plain hit |
+| **B · Percussion Flavor** | Toms, rims, percussion, shakers, snap, other drums. Corner 1 tuned to the note, 2 at +3 or +5, 4 at +7, 3 at −5 / +5 / −2 / +2. Each other corner has a 50% chance of a random articulation |
+| **C · Chopped Loops** | Drum, top and percussion loops (at least 6 hits, under 20 s) chopped at their strongest hits, decay 35, tuned when they have a clear pitch, 0–3 articulations |
+| **D · Chopped Breaks** | The same, with breaks (D01–D12) and fills (D13–D16): anything filed or named as a break or fill, as long as the library also lists it as a loop |
+
+```sh
+node tools/make_automatron_template.mjs ~/Documents/"Automatron Template.ebproj" Gb
+```
 
 ### Copy and paste
 
 **Copy** copies the whole recipe: rules, actions and pad settings. **⇧-click** more pads to select them,
 then **Paste** (or **⌘V**) pastes onto all of them. Presets also go to every selected pad. **Paste rules** (⌘⌥V)
 and **Paste actions** (⌘⇧V) paste only that part. Drag a recipe pad onto another to swap them, or **⌥-drag** to copy.
+
+### Load bank rules from another project
+
+**Load bank rules…** copies one bank of recipes from another project into this kit. Pick the bank to fill
+(**Into**), choose a project (`.ebproj` folder or its `project.json`), pick the kit if it has several, pick the bank to
+take (**From bank**; banks with recipes have a dot), then **Load**. All 16 slots of the target bank are replaced
+(empty slots in the source clear them). If both projects have a target pitch, the notes are moved to this kit's.
+⌘Z undoes it. Built pads aren't touched until you build again.
 
 ---
 
@@ -305,6 +342,7 @@ In the **Expansion** panel on the left:
 
 **Save** your work with **Save** at the top right. A project is an `.ebproj` folder that keeps copies of
 all its samples, so it still works if you move or delete the originals. Use **Open…** to come back to it later.
+**Save** writes over the project you opened. To keep the original, use **Save As…** (⇧⌘S) and pick a new name.
 
 ---
 
@@ -373,6 +411,8 @@ want to remove and click **🗑 Delete from MPC**. You're asked to confirm, and 
 | Space | Play / stop the test sequencer |
 | Esc | Stop all sound |
 | ⌘Z / ⇧⌘Z | Undo / redo |
+| ⌘S / ⇧⌘S | Save / Save As… |
+| ⌘C / ⌘V | Copy / paste Automatron recipes (⌘⌥V rules only, ⌘⇧V actions only) |
 | Option-click pad | Toggle MPCe |
 
 ---
@@ -394,6 +434,10 @@ Leave **Browse → Expansions** and open it again. If it still isn't there, rest
 **macOS keeps asking for folder access**
 Click **Allow**. If you want it never to ask, add Expansion Builder under System Settings →
 Privacy & Security → **Full Disk Access**.
+
+**Sound stops playing** (after the Mac sleeps, the output device changes, or another app grabs the audio)
+The app now notices and restarts its audio by itself within half a second. Click a pad again. If it is
+still silent, check the Mac's output device in System Settings → Sound.
 
 **The Sample Library is empty or out of date**
 Click **Folder…** to point it at your samples folder, or **⟳** to rescan after adding new sounds.
